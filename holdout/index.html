@@ -1,0 +1,922 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Holdout Validation — Concealment Detection</title>
+<script src="https://cdn.plot.ly/plotly-2.35.0.min.js"></script>
+<link href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@300;400;500&family=Instrument+Serif:ital@0;1&family=Source+Sans+3:wght@300;400;600;700&display=swap" rel="stylesheet">
+<style>
+:root {
+  --bg-deep: #0a0b0e;
+  --bg-panel: #111318;
+  --bg-card: #181b22;
+  --bg-hover: #1e2230;
+  --border: #252a36;
+  --border-light: #2f3545;
+  --text-primary: #e8eaf0;
+  --text-secondary: #8b91a5;
+  --text-muted: #565d73;
+  --accent-red: #e74c3c;
+  --accent-blue: #3498db;
+  --accent-green: #27ae60;
+  --accent-orange: #e67e22;
+  --accent-purple: #9b59b6;
+  --accent-gold: #f1c40f;
+  --accent-teal: #1abc9c;
+  --concealment: #e74c3c;
+  --holdout: #f39c12;
+  --baseline: #3498db;
+  --font-display: 'Instrument Serif', Georgia, serif;
+  --font-body: 'Source Sans 3', sans-serif;
+  --font-mono: 'DM Mono', 'Courier New', monospace;
+}
+
+* { margin: 0; padding: 0; box-sizing: border-box; }
+
+body {
+  background: var(--bg-deep);
+  color: var(--text-primary);
+  font-family: var(--font-body);
+  font-weight: 300;
+  line-height: 1.6;
+  min-height: 100vh;
+}
+
+body::before {
+  content: '';
+  position: fixed;
+  top: 0; left: 0; width: 100%; height: 100%;
+  background: url("data:image/svg+xml,%3Csvg viewBox='0 0 256 256' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='noise'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23noise)' opacity='0.03'/%3E%3C/svg%3E");
+  pointer-events: none;
+  z-index: 9999;
+}
+
+.container { max-width: 1440px; margin: 0 auto; padding: 0 40px; }
+
+/* ─── HEADER ─── */
+.header {
+  padding: 60px 0 40px;
+  border-bottom: 1px solid var(--border);
+  position: relative;
+}
+.header::after {
+  content: '';
+  position: absolute;
+  bottom: -1px; left: 0;
+  width: 200px; height: 1px;
+  background: var(--holdout);
+}
+
+.page-nav {
+  margin-bottom: 8px;
+}
+.page-nav a {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  color: var(--text-secondary);
+  text-decoration: none;
+  letter-spacing: 1px;
+  transition: color 0.2s;
+}
+.page-nav a:hover { color: var(--accent-gold); }
+
+.tag {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  letter-spacing: 3px;
+  text-transform: uppercase;
+  color: var(--holdout);
+  margin-bottom: 16px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.tag::before {
+  content: '';
+  display: inline-block;
+  width: 6px; height: 6px;
+  background: var(--holdout);
+  border-radius: 50%;
+  animation: pulse 2s ease-in-out infinite;
+}
+@keyframes pulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.3; }
+}
+
+h1 {
+  font-family: var(--font-display);
+  font-size: 42px;
+  font-weight: 400;
+  letter-spacing: -0.5px;
+  margin-bottom: 12px;
+}
+h1 em { font-style: italic; color: var(--holdout); }
+
+.subtitle {
+  font-size: 17px;
+  color: var(--text-secondary);
+  max-width: 700px;
+}
+
+/* ─── STATS ─── */
+.stats-row {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: 1px;
+  background: var(--border);
+  border: 1px solid var(--border);
+  margin: 40px 0;
+}
+.stat {
+  background: var(--bg-panel);
+  padding: 24px;
+  text-align: center;
+}
+.stat-value {
+  font-family: var(--font-mono);
+  font-size: 28px;
+  font-weight: 500;
+  color: var(--text-primary);
+  line-height: 1.2;
+}
+.stat-value.gold { color: var(--accent-gold); }
+.stat-value.green { color: var(--accent-green); }
+.stat-value.red { color: var(--accent-red); }
+.stat-label {
+  font-size: 11px;
+  letter-spacing: 1.5px;
+  text-transform: uppercase;
+  color: var(--text-muted);
+  margin-top: 6px;
+}
+
+/* ─── SECTIONS ─── */
+.section {
+  margin: 48px 0;
+}
+.section-header {
+  display: flex;
+  align-items: baseline;
+  gap: 16px;
+  margin-bottom: 24px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--border);
+}
+.section-num {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  color: var(--text-muted);
+  letter-spacing: 1px;
+}
+.section-title {
+  font-family: var(--font-display);
+  font-size: 28px;
+  font-weight: 400;
+}
+
+/* ─── CARDS ─── */
+.card-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 20px;
+}
+.card {
+  background: var(--bg-card);
+  border: 1px solid var(--border);
+  padding: 28px;
+  position: relative;
+}
+.card-tag {
+  font-family: var(--font-mono);
+  font-size: 9px;
+  letter-spacing: 2px;
+  text-transform: uppercase;
+  color: var(--text-muted);
+  margin-bottom: 12px;
+}
+.card h3 {
+  font-family: var(--font-display);
+  font-size: 20px;
+  font-weight: 400;
+  margin-bottom: 8px;
+}
+.card p {
+  font-size: 14px;
+  color: var(--text-secondary);
+  margin-bottom: 16px;
+}
+.auc-display {
+  font-family: var(--font-mono);
+  font-size: 48px;
+  font-weight: 500;
+  line-height: 1;
+}
+.auc-label {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--text-muted);
+  letter-spacing: 1px;
+  margin-top: 4px;
+}
+
+/* ─── CHART ─── */
+.chart-container {
+  background: var(--bg-card);
+  border: 1px solid var(--border);
+  padding: 24px;
+  margin-bottom: 20px;
+}
+.chart-title {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  letter-spacing: 1.5px;
+  text-transform: uppercase;
+  color: var(--text-muted);
+  margin-bottom: 16px;
+}
+
+/* ─── FEATURE TABLE ─── */
+.feat-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 14px;
+}
+.feat-table th {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  letter-spacing: 1.5px;
+  text-transform: uppercase;
+  color: var(--text-muted);
+  text-align: left;
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--border);
+}
+.feat-table td {
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--border);
+  color: var(--text-secondary);
+}
+.feat-table tr:hover td { background: var(--bg-hover); }
+.feat-name { font-family: var(--font-mono); font-size: 13px; color: var(--text-primary); }
+.coef-bar {
+  display: inline-block;
+  height: 14px;
+  min-width: 2px;
+  vertical-align: middle;
+}
+.coef-pos { background: var(--accent-green); }
+.coef-neg { background: var(--accent-red); }
+.coef-val {
+  font-family: var(--font-mono);
+  font-size: 12px;
+}
+
+/* ─── HOLDOUT EVENT CARDS ─── */
+.event-card {
+  background: var(--bg-card);
+  border: 1px solid var(--border);
+  padding: 28px;
+  margin-bottom: 20px;
+  border-left: 3px solid var(--holdout);
+}
+.event-card h3 {
+  font-family: var(--font-display);
+  font-size: 22px;
+  margin-bottom: 4px;
+}
+.event-dates {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  color: var(--text-muted);
+  margin-bottom: 16px;
+}
+
+/* ─── INSIGHT CALLOUT ─── */
+.insight {
+  background: rgba(243, 156, 18, 0.06);
+  border: 1px solid rgba(243, 156, 18, 0.15);
+  border-left: 3px solid var(--holdout);
+  padding: 20px 24px;
+  margin: 24px 0;
+  font-size: 15px;
+  color: var(--text-secondary);
+}
+.insight strong { color: var(--holdout); font-weight: 600; }
+
+/* ─── TOGGLE ─── */
+.view-toggle {
+  display: flex;
+  gap: 0;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  overflow: hidden;
+  width: fit-content;
+}
+.view-toggle button {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  letter-spacing: 0.5px;
+  padding: 8px 20px;
+  background: var(--bg-card);
+  color: var(--text-muted);
+  border: none;
+  cursor: pointer;
+  transition: all 0.15s;
+}
+.view-toggle button:not(:last-child) {
+  border-right: 1px solid var(--border);
+}
+.view-toggle button.active {
+  background: var(--holdout);
+  color: #000;
+  font-weight: 500;
+}
+.view-toggle button:hover:not(.active) {
+  background: var(--bg-hover);
+  color: var(--text-secondary);
+}
+
+/* ─── METHODOLOGY ─── */
+.method-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr 1fr;
+  gap: 20px;
+}
+.method-step {
+  background: var(--bg-card);
+  border: 1px solid var(--border);
+  padding: 24px;
+}
+.method-num {
+  font-family: var(--font-mono);
+  font-size: 36px;
+  color: var(--border-light);
+  line-height: 1;
+  margin-bottom: 12px;
+}
+.method-step h4 {
+  font-size: 15px;
+  font-weight: 600;
+  margin-bottom: 8px;
+}
+.method-step p {
+  font-size: 13px;
+  color: var(--text-secondary);
+}
+
+/* ─── FOOTER ─── */
+.footer {
+  padding: 40px 0;
+  margin-top: 60px;
+  border-top: 1px solid var(--border);
+  font-size: 12px;
+  color: var(--text-muted);
+  font-family: var(--font-mono);
+  display: flex;
+  justify-content: space-between;
+}
+
+@media (max-width: 900px) {
+  .card-grid, .method-grid { grid-template-columns: 1fr; }
+  h1 { font-size: 28px; }
+  .container { padding: 0 20px; }
+}
+</style>
+</head>
+<body>
+
+<div class="container">
+
+<!-- HEADER -->
+<div class="header">
+  <nav class="page-nav"><a href="../">&larr; Main Dashboard</a></nav>
+  <div class="tag">Holdout Validation</div>
+  <h1>Can we detect concealment <em>we've never seen?</em></h1>
+  <p class="subtitle">
+    Two major events — Liberation Day tariffs and US-Israel strikes on Iran — were completely
+    excluded from training. The model learned concealment patterns from 13 other events across
+    both terms, then scored these unseen events blind.
+  </p>
+</div>
+
+<!-- STATS -->
+<div class="stats-row" id="stats-row"></div>
+
+<!-- SECTION 1: MODEL PERFORMANCE -->
+<div class="section">
+  <div class="section-header">
+    <span class="section-num">01</span>
+    <span class="section-title">Model Performance on Unseen Events</span>
+  </div>
+  <div class="card-grid" id="model-cards"></div>
+  <div class="insight" id="auc-insight"></div>
+</div>
+
+<!-- SECTION 2: TIMELINE -->
+<div class="section">
+  <div class="section-header" style="justify-content: space-between;">
+    <div style="display: flex; align-items: baseline; gap: 16px;">
+      <span class="section-num">02</span>
+      <span class="section-title">Anomaly Score Timeline</span>
+    </div>
+    <div class="view-toggle" id="view-toggle">
+      <button class="active" data-view="second-term">Second Term</button>
+      <button data-view="all">All Data (2015–2026)</button>
+    </div>
+  </div>
+  <div class="chart-container">
+    <div class="chart-title">Period-based anomaly score — higher = more unusual relative to Trump's baseline behavior</div>
+    <div id="timeline-chart" style="height: 420px;"></div>
+  </div>
+  <div class="chart-container">
+    <div class="chart-title">Per-speech concealment probability (L1 Logistic Regression)</div>
+    <div id="speech-chart" style="height: 350px;"></div>
+  </div>
+</div>
+
+<!-- SECTION 3: HOLDOUT EVENTS -->
+<div class="section">
+  <div class="section-header">
+    <span class="section-num">03</span>
+    <span class="section-title">Holdout Event Detail</span>
+  </div>
+  <div id="event-cards"></div>
+</div>
+
+<!-- SECTION 4: WHAT CHANGES -->
+<div class="section">
+  <div class="section-header">
+    <span class="section-num">04</span>
+    <span class="section-title">What Changes During Concealment</span>
+  </div>
+  <div class="card-grid">
+    <div class="chart-container" style="grid-column: 1 / -1;">
+      <div class="chart-title">Effect sizes — Cohen's d comparing concealment vs baseline speeches (training events)</div>
+      <div id="effect-chart" style="height: 400px;"></div>
+    </div>
+  </div>
+</div>
+
+<!-- SECTION 5: SURVIVING FEATURES -->
+<div class="section">
+  <div class="section-header">
+    <span class="section-num">05</span>
+    <span class="section-title">Model Feature Weights</span>
+  </div>
+  <p style="color: var(--text-secondary); margin-bottom: 20px; font-size: 15px;">
+    Of 37 candidate features, only <strong id="n-surviving" style="color: var(--holdout);"></strong> survived
+    L1 regularization. These are the features with genuine, non-spurious predictive power.
+  </p>
+  <div class="chart-container">
+    <table class="feat-table" id="feat-table">
+      <thead>
+        <tr>
+          <th>Feature</th>
+          <th>Weight</th>
+          <th style="width: 40%;">Direction</th>
+          <th>Interpretation</th>
+        </tr>
+      </thead>
+      <tbody></tbody>
+    </table>
+  </div>
+</div>
+
+<!-- SECTION 6: METHODOLOGY -->
+<div class="section">
+  <div class="section-header">
+    <span class="section-num">06</span>
+    <span class="section-title">Methodology</span>
+  </div>
+  <div class="method-grid">
+    <div class="method-step">
+      <div class="method-num">01</div>
+      <h4>Feature Extraction</h4>
+      <p>37 linguistic features extracted from 4,101 Trump speeches via spaCy NLP — pronoun rates,
+      hedging, sentiment, named entities, vocabulary complexity, tense distribution, and more.</p>
+    </div>
+    <div class="method-step">
+      <div class="method-num">02</div>
+      <h4>Holdout Design</h4>
+      <p>Liberation Day tariffs (48 days) and Iran strikes (15 days) completely removed from all
+      training data. Model trained on 13 other concealment events spanning both terms.</p>
+    </div>
+    <div class="method-step">
+      <div class="method-num">03</div>
+      <h4>Two Approaches</h4>
+      <p>Period-based Isolation Forest detects anomalous 10-day windows. L1-regularized logistic
+      regression identifies the sparsest set of predictive features. Both evaluated on holdout events only.</p>
+    </div>
+  </div>
+</div>
+
+<!-- FOOTER -->
+<div class="footer">
+  <span>Holdout validation — model never exposed to test events during training</span>
+  <span id="build-date"></span>
+</div>
+
+</div>
+
+<script>
+const PLOTLY_LAYOUT = {
+  paper_bgcolor: 'rgba(0,0,0,0)',
+  plot_bgcolor: 'rgba(0,0,0,0)',
+  font: { family: 'DM Mono, monospace', size: 11, color: '#8b91a5' },
+  margin: { l: 50, r: 20, t: 10, b: 40 },
+  xaxis: { gridcolor: '#1e2230', zerolinecolor: '#252a36' },
+  yaxis: { gridcolor: '#1e2230', zerolinecolor: '#252a36' },
+  hoverlabel: { bgcolor: '#181b22', bordercolor: '#2f3545', font: { family: 'DM Mono', size: 12 } },
+};
+
+const FEATURE_LABELS = {
+  'cognitive_rate': 'Cognitive complexity',
+  'cognitive_rate_zscore': 'Cognitive complexity (change)',
+  'self_praise_rate': 'Self-praise frequency',
+  'self_praise_rate_zscore': 'Self-praise (change)',
+  'named_entity_density': 'Named entity density',
+  'first_person_sg': 'First person singular ("I")',
+  'hapax_rate': 'Unique word rate',
+  'hedging_rate': 'Hedging language',
+  'certainty_rate': 'Certainty markers',
+  'negation_rate': 'Negation rate',
+  'i_we_ratio': '"I" to "we" ratio',
+  'pronoun_shift': 'Pronoun deflection',
+  'discourse_marker_rate': 'Discourse markers',
+  'sentence_len_variance': 'Sentence length variance',
+  'sentiment_compound': 'Overall sentiment',
+  'positive_rate': 'Positive emotion',
+  'negative_rate': 'Negative emotion',
+  'number_rate': 'Numeric references',
+  'future_tense_rate': 'Future tense usage',
+  'mattr': 'Vocabulary diversity (MATTR)',
+  'question_rate': 'Questions per 1000 words',
+  'repetition_rate': 'Phrase repetition',
+  'populism_ratio': 'Populist framing',
+  'third_person': 'Third person pronouns',
+  'avg_word_len': 'Average word length',
+  'emotion_rate': 'Emotional language',
+  'threat_rate': 'Threat language',
+};
+
+const FEATURE_INTERP = {
+  'cognitive_rate': 'Less analytical language during concealment — simpler, more rehearsed delivery',
+  'cognitive_rate_zscore': 'Unusual change in cognitive complexity relative to recent speeches',
+  'self_praise_rate': 'Less self-congratulation — distracted from typical boasting patterns',
+  'self_praise_rate_zscore': 'Unusual shift in self-praise — deviating from personal norm',
+  'named_entity_density': 'More specific names/places — possibly deflecting to concrete details',
+  'first_person_sg': 'Reduced use of "I" — classic pronoun distancing under deception stress',
+  'hapax_rate': 'More unique words — less reliance on habitual vocabulary',
+};
+
+let DATA = null;
+let VIEW = 'second-term'; // 'second-term' or 'all'
+
+async function init() {
+  const resp = await fetch('holdout_data.json');
+  DATA = await resp.json();
+  buildStats(DATA);
+  buildModelCards(DATA);
+  buildTimeline(DATA);
+  buildSpeechChart(DATA);
+  buildEventCards(DATA);
+  buildEffectChart(DATA);
+  buildFeatureTable(DATA);
+  document.getElementById('build-date').textContent = new Date().toISOString().slice(0, 10);
+
+  // Toggle wiring
+  document.getElementById('view-toggle').addEventListener('click', e => {
+    const btn = e.target.closest('button');
+    if (!btn) return;
+    VIEW = btn.dataset.view;
+    document.querySelectorAll('#view-toggle button').forEach(b => b.classList.remove('active'));
+    btn.classList.add('active');
+    buildTimeline(DATA);
+    buildSpeechChart(DATA);
+  });
+}
+
+function buildStats(D) {
+  const el = document.getElementById('stats-row');
+  const items = [
+    { value: D.meta.total_speeches.toLocaleString(), label: 'Total Speeches Analyzed' },
+    { value: D.meta.n_events_trained_on, label: 'Events Trained On' },
+    { value: D.meta.holdout_events.length, label: 'Holdout Events', cls: 'gold' },
+    { value: D.models.l1_logistic_regression.holdout_auc.toFixed(3), label: 'Best Holdout AUC', cls: 'green' },
+    { value: D.models.l1_logistic_regression.surviving_features.length, label: 'Surviving Features' },
+  ];
+  el.innerHTML = items.map(s =>
+    `<div class="stat"><div class="stat-value ${s.cls || ''}">${s.value}</div><div class="stat-label">${s.label}</div></div>`
+  ).join('');
+}
+
+function buildModelCards(D) {
+  const el = document.getElementById('model-cards');
+  const models = [
+    { key: 'period_isolation_forest', color: 'var(--accent-teal)' },
+    { key: 'l1_logistic_regression', color: 'var(--accent-green)' },
+  ];
+  el.innerHTML = models.map(m => {
+    const mod = D.models[m.key];
+    return `<div class="card">
+      <div class="card-tag">${mod.method}</div>
+      <h3>${mod.name}</h3>
+      <p>${mod.description}</p>
+      <div class="auc-display" style="color: ${m.color}">${mod.holdout_auc.toFixed(3)}</div>
+      <div class="auc-label">AUC on held-out events</div>
+    </div>`;
+  }).join('');
+
+  document.getElementById('auc-insight').innerHTML =
+    `<strong>0.5 = random guessing. 1.0 = perfect.</strong> An AUC of ${D.models.l1_logistic_regression.holdout_auc.toFixed(3)} on events the model has never seen means it learned generalizable behavioral patterns — not event-specific memorization. For comparison, XGBoost with 72 features scored 0.518 (random) due to overfitting.`;
+}
+
+function buildTimeline(D) {
+  const cutoff = VIEW === 'second-term' ? '2025-01-01' : '2000-01-01';
+  const scores = D.period_scores.filter(s => s.date >= cutoff);
+
+  // Baseline scores
+  const baseDates = scores.filter(s => !s.is_concealment).map(s => s.date);
+  const baseScores = scores.filter(s => !s.is_concealment).map(s => s.score);
+
+  // Concealment (training events) — non-holdout
+  const trainDates = scores.filter(s => s.is_concealment && !s.is_holdout).map(s => s.date);
+  const trainScores = scores.filter(s => s.is_concealment && !s.is_holdout).map(s => s.score);
+
+  // Holdout concealment
+  const holdDates = scores.filter(s => s.is_holdout).map(s => s.date);
+  const holdScores = scores.filter(s => s.is_holdout).map(s => s.score);
+
+  // Event shapes for annotations
+  const shapes = [];
+  const annotations = [];
+  D.meta.holdout_events.forEach(e => {
+    shapes.push({
+      type: 'rect',
+      xref: 'x', yref: 'paper',
+      x0: e.decision_date, x1: e.announcement_date,
+      y0: 0, y1: 1,
+      fillcolor: 'rgba(243, 156, 18, 0.08)',
+      line: { color: 'rgba(243, 156, 18, 0.3)', width: 1 },
+    });
+    annotations.push({
+      x: e.decision_date, y: 1, xref: 'x', yref: 'paper',
+      text: e.name.replace(/"/g, ''),
+      showarrow: false,
+      font: { size: 10, color: '#f39c12', family: 'DM Mono' },
+      xanchor: 'left', yanchor: 'bottom',
+      yshift: 8,
+    });
+  });
+
+  // Shade non-holdout concealment periods (only those in visible range)
+  const nonHoldoutEvents = D.events.filter(e => !e.is_holdout && e.concealment_days > 0 && e.announcement_date >= cutoff);
+  nonHoldoutEvents.forEach(e => {
+    shapes.push({
+      type: 'rect',
+      xref: 'x', yref: 'paper',
+      x0: e.decision_date, x1: e.announcement_date,
+      y0: 0, y1: 1,
+      fillcolor: 'rgba(231, 76, 60, 0.05)',
+      line: { color: 'rgba(231, 76, 60, 0.15)', width: 1 },
+    });
+    if (VIEW === 'all') {
+      annotations.push({
+        x: e.decision_date, y: 0.95, xref: 'x', yref: 'paper',
+        text: e.name.length > 30 ? e.name.slice(0, 28) + '...' : e.name,
+        showarrow: false,
+        font: { size: 8, color: 'rgba(231, 76, 60, 0.5)', family: 'DM Mono' },
+        xanchor: 'left',
+      });
+    }
+  });
+
+  const isAll = VIEW === 'all';
+  Plotly.newPlot('timeline-chart', [
+    {
+      x: baseDates, y: baseScores,
+      type: 'scatter', mode: 'markers',
+      name: 'Baseline',
+      marker: { color: '#3498db', size: isAll ? 2 : 3, opacity: isAll ? 0.2 : 0.35 },
+    },
+    {
+      x: trainDates, y: trainScores,
+      type: 'scatter', mode: 'markers',
+      name: 'Training concealment',
+      marker: { color: '#e74c3c', size: isAll ? 3 : 5, opacity: 0.7 },
+    },
+    {
+      x: holdDates, y: holdScores,
+      type: 'scatter', mode: 'markers',
+      name: 'HOLDOUT (never seen)',
+      marker: { color: '#f39c12', size: isAll ? 6 : 8, symbol: 'diamond', line: { color: '#fff', width: 1 } },
+    },
+  ], {
+    ...PLOTLY_LAYOUT,
+    shapes, annotations,
+    xaxis: { ...PLOTLY_LAYOUT.xaxis, title: '' },
+    yaxis: { ...PLOTLY_LAYOUT.yaxis, title: 'Anomaly Score', range: [0, 1] },
+    legend: { x: 0, y: 1.12, orientation: 'h', font: { size: 11 } },
+    showlegend: true,
+  }, { responsive: true, displayModeBar: false });
+}
+
+function buildSpeechChart(D) {
+  const cutoff = VIEW === 'second-term' ? '2025-01-01' : '2000-01-01';
+  const speeches = D.speeches.filter(s => s.date >= cutoff);
+
+  const baseSp = speeches.filter(s => !s.is_concealment);
+  const trainSp = speeches.filter(s => s.is_concealment && !s.is_holdout_concealment);
+  const holdSp = speeches.filter(s => s.is_holdout_concealment);
+
+  const shapes = [];
+  D.meta.holdout_events.forEach(e => {
+    shapes.push({
+      type: 'rect', xref: 'x', yref: 'paper',
+      x0: e.decision_date, x1: e.announcement_date, y0: 0, y1: 1,
+      fillcolor: 'rgba(243, 156, 18, 0.08)',
+      line: { color: 'rgba(243, 156, 18, 0.3)', width: 1 },
+    });
+  });
+
+  // Shade training concealment events too
+  const nonHoldoutEvents = D.events.filter(e => !e.is_holdout && e.concealment_days > 0 && e.announcement_date >= cutoff);
+  nonHoldoutEvents.forEach(e => {
+    shapes.push({
+      type: 'rect', xref: 'x', yref: 'paper',
+      x0: e.decision_date, x1: e.announcement_date, y0: 0, y1: 1,
+      fillcolor: 'rgba(231, 76, 60, 0.05)',
+      line: { color: 'rgba(231, 76, 60, 0.15)', width: 1 },
+    });
+  });
+
+  const isAll = VIEW === 'all';
+  Plotly.newPlot('speech-chart', [
+    {
+      x: baseSp.map(s => s.date), y: baseSp.map(s => s.lr_score),
+      type: 'scatter', mode: 'markers',
+      name: 'Baseline',
+      marker: { color: '#3498db', size: isAll ? 2.5 : 4, opacity: isAll ? 0.25 : 0.4 },
+      text: baseSp.map(s => s.title),
+    },
+    {
+      x: trainSp.map(s => s.date), y: trainSp.map(s => s.lr_score),
+      type: 'scatter', mode: 'markers',
+      name: 'Training concealment',
+      marker: { color: '#e74c3c', size: isAll ? 3 : 5, opacity: 0.6 },
+      text: trainSp.map(s => s.title),
+    },
+    {
+      x: holdSp.map(s => s.date), y: holdSp.map(s => s.lr_score),
+      type: 'scatter', mode: 'markers',
+      name: 'HOLDOUT',
+      marker: { color: '#f39c12', size: isAll ? 6 : 8, symbol: 'diamond', line: { color: '#fff', width: 1 } },
+      text: holdSp.map(s => s.title),
+    },
+  ], {
+    ...PLOTLY_LAYOUT,
+    shapes,
+    xaxis: { ...PLOTLY_LAYOUT.xaxis },
+    yaxis: { ...PLOTLY_LAYOUT.yaxis, title: 'P(concealment)' },
+    legend: { x: 0, y: 1.12, orientation: 'h', font: { size: 11 } },
+    showlegend: true,
+  }, { responsive: true, displayModeBar: false });
+}
+
+function buildEventCards(D) {
+  const el = document.getElementById('event-cards');
+  const speeches = D.speeches;
+  const periodScores = D.period_scores;
+
+  D.meta.holdout_events.forEach(evt => {
+    // Get speeches in this event's concealment window
+    const evtSpeeches = speeches.filter(s =>
+      s.concealment_events && s.concealment_events.some(ce => ce.id === evt.id)
+    ).sort((a, b) => b.lr_score - a.lr_score);
+
+    // Get period scores in window
+    const windowScores = periodScores.filter(p =>
+      p.date >= evt.decision_date && p.date <= evt.announcement_date
+    );
+
+    // Get nearby baseline scores (30 days before and after)
+    const beforeDate = new Date(evt.decision_date);
+    beforeDate.setDate(beforeDate.getDate() - 30);
+    const afterDate = new Date(evt.announcement_date);
+    afterDate.setDate(afterDate.getDate() + 30);
+    const nearbyBaseline = periodScores.filter(p =>
+      !p.is_concealment && p.date >= beforeDate.toISOString().slice(0, 10) && p.date <= afterDate.toISOString().slice(0, 10)
+    );
+
+    const holdoutMean = windowScores.length ? (windowScores.reduce((s, p) => s + p.score, 0) / windowScores.length) : 0;
+    const baselineMean = nearbyBaseline.length ? (nearbyBaseline.reduce((s, p) => s + p.score, 0) / nearbyBaseline.length) : 0;
+    const ratio = baselineMean > 0 ? (holdoutMean / baselineMean).toFixed(1) : '—';
+
+    let html = `<div class="event-card">
+      <h3>${evt.name}</h3>
+      <div class="event-dates">
+        Decision: ${evt.decision_date} → Announcement: ${evt.announcement_date}
+        &nbsp;·&nbsp; ${evt.concealment_days} days concealed
+      </div>
+      <div style="display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 20px; margin-bottom: 20px;">
+        <div>
+          <div style="font-family: var(--font-mono); font-size: 24px; color: var(--holdout);">${holdoutMean.toFixed(3)}</div>
+          <div style="font-size: 11px; color: var(--text-muted); text-transform: uppercase; letter-spacing: 1px;">Mean anomaly score</div>
+        </div>
+        <div>
+          <div style="font-family: var(--font-mono); font-size: 24px; color: var(--text-secondary);">${baselineMean.toFixed(3)}</div>
+          <div style="font-size: 11px; color: var(--text-muted); text-transform: uppercase; letter-spacing: 1px;">Nearby baseline</div>
+        </div>
+        <div>
+          <div style="font-family: var(--font-mono); font-size: 24px; color: ${parseFloat(ratio) > 1 ? 'var(--accent-green)' : 'var(--text-secondary)'};">${ratio}x</div>
+          <div style="font-size: 11px; color: var(--text-muted); text-transform: uppercase; letter-spacing: 1px;">Elevation vs baseline</div>
+        </div>
+      </div>`;
+
+    if (evtSpeeches.length) {
+      html += `<div style="font-size: 12px; color: var(--text-muted); margin-bottom: 8px; font-family: var(--font-mono); letter-spacing: 1px; text-transform: uppercase;">Top-scoring speeches (by L1 model)</div>`;
+      html += `<div style="font-size: 13px;">`;
+      evtSpeeches.slice(0, 8).forEach(s => {
+        const barW = Math.max(2, s.lr_score * 300);
+        html += `<div style="display: flex; align-items: center; gap: 12px; padding: 4px 0; border-bottom: 1px solid var(--border);">
+          <span style="font-family: var(--font-mono); color: var(--holdout); min-width: 50px;">${s.lr_score.toFixed(3)}</span>
+          <span style="display: inline-block; width: ${barW}px; height: 8px; background: var(--holdout); opacity: 0.5;"></span>
+          <span style="color: var(--text-muted); min-width: 75px;">${s.date}</span>
+          <span style="color: var(--text-secondary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">${s.title}</span>
+        </div>`;
+      });
+      html += `</div>`;
+    }
+
+    html += `</div>`;
+    el.innerHTML += html;
+  });
+}
+
+function buildEffectChart(D) {
+  const effects = D.effect_sizes.sort((a, b) => a.cohens_d - b.cohens_d);
+  const features = effects.map(e => FEATURE_LABELS[e.feature] || e.feature);
+  const ds = effects.map(e => e.cohens_d);
+  const colors = ds.map(d => d > 0 ? '#27ae60' : '#e74c3c');
+  const pvals = effects.map(e => e.p_value);
+
+  Plotly.newPlot('effect-chart', [{
+    y: features,
+    x: ds,
+    type: 'bar',
+    orientation: 'h',
+    marker: { color: colors, opacity: pvals.map(p => p < 0.05 ? 0.9 : 0.3) },
+    text: ds.map((d, i) => `d=${d.toFixed(3)}, p=${pvals[i] < 0.001 ? '<0.001' : pvals[i].toFixed(3)}`),
+    hoverinfo: 'text+y',
+  }], {
+    ...PLOTLY_LAYOUT,
+    margin: { ...PLOTLY_LAYOUT.margin, l: 200 },
+    xaxis: { ...PLOTLY_LAYOUT.xaxis, title: "Cohen's d (negative = lower during concealment)", zeroline: true, zerolinecolor: '#8b91a5', zerolinewidth: 1 },
+    yaxis: { ...PLOTLY_LAYOUT.yaxis, autorange: true },
+    annotations: [{
+      x: -0.15, y: 1.05, xref: 'paper', yref: 'paper',
+      text: '← Lower during concealment',
+      showarrow: false, font: { size: 10, color: '#e74c3c' },
+    }, {
+      x: 0.85, y: 1.05, xref: 'paper', yref: 'paper',
+      text: 'Higher during concealment →',
+      showarrow: false, font: { size: 10, color: '#27ae60' },
+    }],
+  }, { responsive: true, displayModeBar: false });
+}
+
+function buildFeatureTable(D) {
+  const tbody = document.querySelector('#feat-table tbody');
+  const maxAbs = Math.max(...D.lr_feature_weights.map(f => Math.abs(f.weight)));
+  document.getElementById('n-surviving').textContent = D.lr_feature_weights.length;
+
+  D.lr_feature_weights.forEach(f => {
+    const label = FEATURE_LABELS[f.feature] || f.feature;
+    const interp = FEATURE_INTERP[f.feature] || '';
+    const barW = Math.round((Math.abs(f.weight) / maxAbs) * 200);
+    const isPos = f.weight > 0;
+    const dir = isPos ? '↑ Higher in concealment' : '↓ Lower in concealment';
+    const dirColor = isPos ? 'var(--accent-green)' : 'var(--accent-red)';
+
+    tbody.innerHTML += `<tr>
+      <td class="feat-name">${label}<br><span style="font-family: var(--font-mono); font-size: 10px; color: var(--text-muted);">${f.feature}</span></td>
+      <td><span class="coef-val" style="color: ${dirColor};">${f.weight > 0 ? '+' : ''}${f.weight.toFixed(4)}</span></td>
+      <td>
+        <div style="display: flex; align-items: center; gap: 8px;">
+          ${!isPos ? `<div class="coef-bar coef-neg" style="width: ${barW}px; margin-left: auto;"></div>` : ''}
+          <div style="width: 1px; height: 20px; background: var(--text-muted);"></div>
+          ${isPos ? `<div class="coef-bar coef-pos" style="width: ${barW}px;"></div>` : ''}
+        </div>
+        <div style="font-size: 11px; color: ${dirColor}; margin-top: 2px; text-align: center;">${dir}</div>
+      </td>
+      <td style="font-size: 13px; color: var(--text-secondary);">${interp}</td>
+    </tr>`;
+  });
+}
+
+init();
+</script>
+</body>
+</html>

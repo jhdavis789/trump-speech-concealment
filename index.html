@@ -1,0 +1,2189 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Trump Speech Concealment Detection</title>
+<script src="https://cdn.plot.ly/plotly-2.35.0.min.js"></script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@300;400;500&family=Instrument+Serif:ital@0;1&family=Source+Sans+3:wght@300;400;600;700&display=swap" rel="stylesheet">
+<style>
+:root {
+  --bg-deep: #0a0b0e;
+  --bg-panel: #111318;
+  --bg-card: #181b22;
+  --bg-hover: #1e2230;
+  --border: #252a36;
+  --border-light: #2f3545;
+  --text-primary: #e8eaf0;
+  --text-secondary: #8b91a5;
+  --text-muted: #565d73;
+  --accent-red: #e74c3c;
+  --accent-red-dim: #c0392b;
+  --accent-blue: #3498db;
+  --accent-green: #27ae60;
+  --accent-orange: #e67e22;
+  --accent-purple: #9b59b6;
+  --accent-gold: #f1c40f;
+  --accent-teal: #1abc9c;
+  --concealment: #e74c3c;
+  --baseline: #3498db;
+  --sig-highlight: #f39c12;
+  --font-display: 'Instrument Serif', Georgia, serif;
+  --font-body: 'Source Sans 3', sans-serif;
+  --font-mono: 'DM Mono', 'Courier New', monospace;
+}
+
+* { margin: 0; padding: 0; box-sizing: border-box; }
+
+body {
+  background: var(--bg-deep);
+  color: var(--text-primary);
+  font-family: var(--font-body);
+  font-weight: 300;
+  line-height: 1.6;
+  min-height: 100vh;
+}
+
+/* Noise overlay */
+body::before {
+  content: '';
+  position: fixed;
+  top: 0; left: 0; width: 100%; height: 100%;
+  background: url("data:image/svg+xml,%3Csvg viewBox='0 0 256 256' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='noise'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23noise)' opacity='0.03'/%3E%3C/svg%3E");
+  pointer-events: none;
+  z-index: 9999;
+}
+
+.container {
+  max-width: 1440px;
+  margin: 0 auto;
+  padding: 0 40px;
+}
+
+/* ─── HEADER ─── */
+.header {
+  padding: 60px 0 40px;
+  border-bottom: 1px solid var(--border);
+  position: relative;
+}
+
+.header::after {
+  content: '';
+  position: absolute;
+  bottom: -1px;
+  left: 0;
+  width: 200px;
+  height: 1px;
+  background: var(--concealment);
+}
+
+.page-nav {
+  text-align: right;
+  margin-bottom: 8px;
+}
+.page-nav a {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  color: var(--text-secondary);
+  text-decoration: none;
+  letter-spacing: 1px;
+  transition: color 0.2s;
+}
+.page-nav a:hover { color: var(--accent-gold); }
+
+.classification-tag {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  letter-spacing: 3px;
+  text-transform: uppercase;
+  color: var(--accent-red);
+  margin-bottom: 16px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.classification-tag::before {
+  content: '';
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  background: var(--accent-red);
+  border-radius: 50%;
+  animation: pulse 2s ease-in-out infinite;
+}
+
+@keyframes pulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.3; }
+}
+
+h1 {
+  font-family: var(--font-display);
+  font-size: 48px;
+  font-weight: 400;
+  line-height: 1.15;
+  margin-bottom: 20px;
+  color: var(--text-primary);
+}
+
+h1 em {
+  font-style: italic;
+  color: var(--accent-red);
+}
+
+.subtitle {
+  font-size: 17px;
+  color: var(--text-secondary);
+  max-width: 680px;
+  line-height: 1.7;
+}
+
+.stats-row {
+  display: flex;
+  gap: 40px;
+  margin-top: 32px;
+  flex-wrap: wrap;
+}
+
+.stat-block {
+  display: flex;
+  flex-direction: column;
+}
+
+.stat-value {
+  font-family: var(--font-mono);
+  font-size: 28px;
+  font-weight: 500;
+  color: var(--text-primary);
+  line-height: 1;
+}
+
+.stat-value.highlight { color: var(--accent-red); }
+.stat-value.auc { color: var(--accent-gold); }
+
+.stat-label {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  letter-spacing: 2px;
+  text-transform: uppercase;
+  color: var(--text-muted);
+  margin-top: 6px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+/* ─── INFO BUTTON (?) ─── */
+.info-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  border: 1px solid var(--border-light);
+  background: transparent;
+  color: var(--text-muted);
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: all 0.15s;
+  flex-shrink: 0;
+  line-height: 1;
+  padding: 0;
+  vertical-align: middle;
+}
+
+.info-btn:hover {
+  border-color: var(--accent-gold);
+  color: var(--accent-gold);
+  background: rgba(241, 196, 15, 0.08);
+}
+
+/* ─── TOOLTIP POPOVER ─── */
+.method-tooltip {
+  position: fixed;
+  z-index: 10000;
+  background: var(--bg-card);
+  border: 1px solid var(--border-light);
+  border-radius: 4px;
+  padding: 16px 20px;
+  max-width: 420px;
+  box-shadow: 0 12px 40px rgba(0,0,0,0.5);
+  font-family: var(--font-body);
+  font-size: 13px;
+  line-height: 1.65;
+  color: var(--text-secondary);
+  pointer-events: auto;
+}
+
+.method-tooltip .tt-title {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  letter-spacing: 2px;
+  text-transform: uppercase;
+  color: var(--accent-gold);
+  margin-bottom: 8px;
+}
+
+.method-tooltip .tt-body {
+  white-space: pre-wrap;
+}
+
+.method-tooltip .tt-close {
+  position: absolute;
+  top: 8px;
+  right: 10px;
+  background: none;
+  border: none;
+  color: var(--text-muted);
+  font-size: 16px;
+  cursor: pointer;
+  line-height: 1;
+}
+
+.method-tooltip .tt-close:hover {
+  color: var(--text-primary);
+}
+
+.method-tooltip code {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  background: var(--bg-deep);
+  padding: 1px 5px;
+  border-radius: 2px;
+  color: var(--accent-teal);
+}
+
+/* ─── SECTIONS ─── */
+.section {
+  padding: 48px 0;
+  border-bottom: 1px solid var(--border);
+}
+
+.section-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  margin-bottom: 28px;
+}
+
+.section-title {
+  font-family: var(--font-display);
+  font-size: 28px;
+  font-weight: 400;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.section-tag {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  letter-spacing: 2px;
+  text-transform: uppercase;
+  color: var(--text-muted);
+}
+
+.section-desc {
+  font-size: 14px;
+  color: var(--text-secondary);
+  margin-bottom: 24px;
+  max-width: 720px;
+}
+
+/* ─── CHART CONTAINERS ─── */
+.chart-container {
+  background: var(--bg-panel);
+  border: 1px solid var(--border);
+  border-radius: 2px;
+  padding: 24px;
+  position: relative;
+}
+
+.chart-container::before {
+  content: attr(data-label);
+  position: absolute;
+  top: -9px;
+  left: 20px;
+  font-family: var(--font-mono);
+  font-size: 9px;
+  letter-spacing: 2px;
+  text-transform: uppercase;
+  color: var(--text-muted);
+  background: var(--bg-panel);
+  padding: 0 8px;
+}
+
+/* ─── TWO-COL LAYOUT ─── */
+.two-col {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 24px;
+}
+
+.three-col {
+  display: grid;
+  grid-template-columns: 1fr 1fr 1fr;
+  gap: 24px;
+}
+
+/* ─── FINDINGS CARDS ─── */
+.findings-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+  gap: 16px;
+  margin-top: 24px;
+}
+
+.finding-card {
+  background: var(--bg-card);
+  border: 1px solid var(--border);
+  padding: 20px;
+  border-radius: 2px;
+  transition: border-color 0.2s;
+  position: relative;
+}
+
+.finding-card:hover {
+  border-color: var(--border-light);
+}
+
+.finding-card .info-btn {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+}
+
+.finding-direction {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  letter-spacing: 2px;
+  text-transform: uppercase;
+  margin-bottom: 8px;
+}
+
+.finding-direction.up { color: var(--accent-red); }
+.finding-direction.down { color: var(--accent-blue); }
+
+.finding-feature {
+  font-size: 16px;
+  font-weight: 600;
+  margin-bottom: 4px;
+}
+
+.finding-effect {
+  font-family: var(--font-mono);
+  font-size: 13px;
+  color: var(--text-secondary);
+}
+
+.finding-interpretation {
+  font-size: 13px;
+  color: var(--text-muted);
+  margin-top: 8px;
+  font-style: italic;
+}
+
+/* ─── EVENT TIMELINE ─── */
+.timeline-legend {
+  display: flex;
+  gap: 24px;
+  margin-top: 16px;
+  flex-wrap: wrap;
+}
+
+.legend-item {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  letter-spacing: 1px;
+  text-transform: uppercase;
+  color: var(--text-muted);
+}
+
+.legend-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+}
+
+/* ─── ML RESULTS ─── */
+.ml-panel {
+  background: var(--bg-card);
+  border: 1px solid var(--border);
+  padding: 28px;
+  border-radius: 2px;
+}
+
+.ml-auc {
+  font-family: var(--font-mono);
+  font-size: 56px;
+  font-weight: 500;
+  color: var(--accent-gold);
+  line-height: 1;
+}
+
+.ml-auc-label {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  letter-spacing: 2px;
+  text-transform: uppercase;
+  color: var(--text-muted);
+  margin-top: 4px;
+}
+
+.ml-model-name {
+  font-size: 14px;
+  color: var(--text-secondary);
+  margin-top: 12px;
+}
+
+.importance-bar {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 6px 0;
+}
+
+.importance-label {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--text-secondary);
+  width: 160px;
+  flex-shrink: 0;
+  text-align: right;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+}
+
+.importance-track {
+  flex: 1;
+  height: 4px;
+  background: var(--bg-deep);
+  border-radius: 2px;
+  overflow: hidden;
+  position: relative;
+}
+
+.importance-fill {
+  height: 100%;
+  border-radius: 2px;
+  transition: width 0.6s ease;
+}
+
+.importance-fill.positive { background: var(--accent-red); }
+.importance-fill.negative { background: var(--accent-blue); }
+
+.importance-value {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  color: var(--text-muted);
+  width: 50px;
+  flex-shrink: 0;
+}
+
+/* ─── THRESHOLD TABLE ─── */
+.thresh-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-family: var(--font-mono);
+  font-size: 11px;
+}
+
+.thresh-table th {
+  font-size: 9px;
+  letter-spacing: 1.5px;
+  text-transform: uppercase;
+  color: var(--text-muted);
+  text-align: right;
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--border);
+  white-space: nowrap;
+}
+
+.thresh-table th:first-child { text-align: left; }
+
+.thresh-table td {
+  padding: 6px 10px;
+  text-align: right;
+  color: var(--text-secondary);
+  border-bottom: 1px solid rgba(37,42,54,0.5);
+}
+
+.thresh-table td:first-child { text-align: left; }
+
+.thresh-table tr.active-row {
+  background: rgba(241,196,15,0.06);
+}
+
+.thresh-table tr.active-row td {
+  color: var(--text-primary);
+}
+
+.thresh-table tr:hover {
+  background: var(--bg-hover);
+}
+
+/* ─── FP/TP CALLOUT ─── */
+.fp-callout {
+  background: var(--bg-card);
+  border: 1px solid var(--border);
+  padding: 20px 24px;
+  border-radius: 2px;
+  margin-top: 24px;
+}
+
+.fp-callout-title {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  letter-spacing: 2px;
+  text-transform: uppercase;
+  color: var(--text-muted);
+  margin-bottom: 12px;
+}
+
+.fp-callout-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+  gap: 16px;
+}
+
+.fp-callout-item {
+  display: flex;
+  flex-direction: column;
+}
+
+.fp-callout-value {
+  font-family: var(--font-mono);
+  font-size: 32px;
+  font-weight: 500;
+  line-height: 1;
+}
+
+.fp-callout-value.red { color: var(--accent-red); }
+.fp-callout-value.blue { color: var(--accent-blue); }
+.fp-callout-value.gold { color: var(--accent-gold); }
+.fp-callout-value.green { color: var(--accent-green); }
+
+.fp-callout-label {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  letter-spacing: 1px;
+  text-transform: uppercase;
+  color: var(--text-muted);
+  margin-top: 4px;
+}
+
+/* ─── MODEL COMPARISON ─── */
+.model-compare {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 16px;
+  margin-top: 20px;
+}
+
+.model-card {
+  background: var(--bg-card);
+  border: 1px solid var(--border);
+  padding: 16px;
+  border-radius: 2px;
+}
+
+.model-card.best {
+  border-color: var(--accent-gold);
+}
+
+.model-card-name {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  letter-spacing: 1px;
+  text-transform: uppercase;
+  color: var(--text-muted);
+  margin-bottom: 8px;
+}
+
+.model-card .model-stat {
+  display: flex;
+  justify-content: space-between;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  padding: 3px 0;
+}
+
+.model-card .model-stat-key { color: var(--text-muted); }
+.model-card .model-stat-val { color: var(--text-primary); }
+
+/* ─── CONTROLS ─── */
+select {
+  background: var(--bg-card);
+  border: 1px solid var(--border);
+  color: var(--text-primary);
+  font-family: var(--font-mono);
+  font-size: 12px;
+  padding: 8px 32px 8px 12px;
+  border-radius: 2px;
+  cursor: pointer;
+  appearance: none;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12'%3E%3Cpath fill='%238b91a5' d='M2 4l4 4 4-4'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 10px center;
+}
+
+select:focus {
+  outline: none;
+  border-color: var(--accent-red);
+}
+
+/* ─── SPEECH TABLE ─── */
+.table-container {
+  overflow-x: auto;
+}
+
+table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+}
+
+thead th {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  letter-spacing: 1.5px;
+  text-transform: uppercase;
+  color: var(--text-muted);
+  text-align: left;
+  padding: 12px 16px;
+  border-bottom: 1px solid var(--border);
+  cursor: pointer;
+  white-space: nowrap;
+  user-select: none;
+}
+
+thead th:hover { color: var(--text-secondary); }
+thead th.sorted { color: var(--accent-gold); }
+
+tbody tr {
+  border-bottom: 1px solid var(--border);
+  transition: background 0.15s;
+}
+
+tbody tr:hover { background: var(--bg-hover); }
+tbody tr.concealment-row { border-left: 2px solid var(--accent-red); }
+
+td {
+  padding: 10px 16px;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+
+td.date-col { color: var(--text-primary); white-space: nowrap; }
+td.title-col {
+  color: var(--text-primary);
+  font-family: var(--font-body);
+  font-size: 13px;
+  max-width: 280px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.concealment-badge {
+  display: inline-block;
+  padding: 2px 8px;
+  background: rgba(231, 76, 60, 0.15);
+  border: 1px solid rgba(231, 76, 60, 0.3);
+  color: var(--accent-red);
+  font-family: var(--font-mono);
+  font-size: 9px;
+  letter-spacing: 1px;
+  text-transform: uppercase;
+  border-radius: 2px;
+}
+
+.expanded-row td {
+  padding: 0;
+}
+
+.expanded-content {
+  padding: 16px 24px;
+  background: var(--bg-card);
+  border-left: 2px solid var(--border-light);
+  margin: 0 16px 8px;
+}
+
+.expanded-features {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+  gap: 8px;
+}
+
+.exp-feat {
+  display: flex;
+  justify-content: space-between;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  padding: 4px 0;
+}
+
+.exp-feat-name { color: var(--text-muted); }
+.exp-feat-val { color: var(--text-primary); }
+
+.pagination {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  margin-top: 20px;
+}
+
+.pagination button {
+  background: var(--bg-card);
+  border: 1px solid var(--border);
+  color: var(--text-secondary);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  padding: 6px 14px;
+  cursor: pointer;
+  border-radius: 2px;
+  transition: all 0.15s;
+}
+
+.pagination button:hover:not(:disabled) {
+  background: var(--bg-hover);
+  color: var(--text-primary);
+}
+
+.pagination button:disabled {
+  opacity: 0.3;
+  cursor: default;
+}
+
+.pagination .page-info {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
+/* ─── LOADING ─── */
+.loading {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 400px;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  color: var(--text-muted);
+  letter-spacing: 2px;
+}
+
+.loading::after {
+  content: '';
+  width: 16px;
+  height: 16px;
+  border: 1px solid var(--border);
+  border-top-color: var(--accent-red);
+  border-radius: 50%;
+  animation: spin 1s linear infinite;
+  margin-left: 12px;
+}
+
+@keyframes spin { to { transform: rotate(360deg); } }
+
+/* ─── FOOTER ─── */
+.footer {
+  padding: 40px 0;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  color: var(--text-muted);
+  letter-spacing: 1px;
+}
+
+/* ─── RESPONSIVE ─── */
+@media (max-width: 900px) {
+  .container { padding: 0 20px; }
+  h1 { font-size: 32px; }
+  .two-col, .three-col, .model-compare { grid-template-columns: 1fr; }
+  .stats-row { gap: 24px; }
+  .stat-value { font-size: 22px; }
+}
+</style>
+</head>
+<body>
+
+<div class="container">
+  <!-- HEADER -->
+  <header class="header">
+    <nav class="page-nav"><a href="holdout/">Holdout Validation &rarr;</a></nav>
+    <div class="classification-tag">Linguistic Analysis</div>
+    <h1>Trump Speech<br><em>Concealment</em> Detection</h1>
+    <p class="subtitle">
+      Analyzing linguistic patterns across thousands of speeches to detect when major decisions
+      have been made but not yet announced. Uses non-linear features and interaction effects.
+    </p>
+    <div class="stats-row" id="statsRow">
+      <div class="stat-block">
+        <span class="stat-value" id="statSpeeches">&mdash;</span>
+        <span class="stat-label">Speeches Analyzed <button class="info-btn" data-info="speeches_analyzed">?</button></span>
+      </div>
+      <div class="stat-block">
+        <span class="stat-value highlight" id="statConcealment">&mdash;</span>
+        <span class="stat-label">Concealment Period <button class="info-btn" data-info="concealment_period">?</button></span>
+      </div>
+      <div class="stat-block">
+        <span class="stat-value" id="statBaseline">&mdash;</span>
+        <span class="stat-label">Baseline <button class="info-btn" data-info="baseline">?</button></span>
+      </div>
+      <div class="stat-block">
+        <span class="stat-value auc" id="statAUC">&mdash;</span>
+        <span class="stat-label">Model AUC <button class="info-btn" data-info="auc">?</button></span>
+      </div>
+      <div class="stat-block">
+        <span class="stat-value" id="statEvents">&mdash;</span>
+        <span class="stat-label">Events Tracked <button class="info-btn" data-info="events_tracked">?</button></span>
+      </div>
+      <div class="stat-block">
+        <span class="stat-value" id="statDateRange">&mdash;</span>
+        <span class="stat-label">Date Range</span>
+      </div>
+    </div>
+  </header>
+
+  <!-- KEY FINDINGS -->
+  <section class="section">
+    <div class="section-header">
+      <h2 class="section-title">Key Findings <button class="info-btn" data-info="key_findings">?</button></h2>
+      <span class="section-tag">Significant Features (FDR &lt; 0.05)</span>
+    </div>
+    <p class="section-desc">
+      When Trump has made a major decision but hasn't announced it, his speech patterns
+      shift measurably. He becomes more formal, more positive, and less self-referencing &mdash;
+      a departure from his typical rally persona.
+    </p>
+    <div class="findings-grid" id="findingsGrid"></div>
+  </section>
+
+  <!-- VOLCANO PLOT + FEATURE BARS -->
+  <section class="section">
+    <div class="section-header">
+      <h2 class="section-title">Statistical Significance <button class="info-btn" data-info="stat_significance">?</button></h2>
+      <span class="section-tag">Volcano Plot &amp; Effect Sizes</span>
+    </div>
+    <div class="two-col">
+      <div class="chart-container" data-label="Volcano Plot">
+        <div id="volcanoPlot" style="height:440px;"></div>
+      </div>
+      <div class="chart-container" data-label="Feature Comparison">
+        <div id="featureBars" style="height:440px;"></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- EVENT TIMELINE -->
+  <section class="section">
+    <div class="section-header">
+      <h2 class="section-title">Concealment Events <button class="info-btn" data-info="concealment_events">?</button></h2>
+      <span class="section-tag">17 Events &middot; 2017&ndash;2026</span>
+    </div>
+    <div class="chart-container" data-label="Event Timeline">
+      <div id="eventTimeline" style="height:280px;"></div>
+    </div>
+    <div class="timeline-legend" id="timelineLegend"></div>
+  </section>
+
+  <!-- TIME SERIES -->
+  <section class="section">
+    <div class="section-header">
+      <h2 class="section-title">Time Series</h2>
+      <div>
+        <select id="eventSelect">
+          <option value="">Select an event...</option>
+        </select>
+        &nbsp;
+        <select id="featureSelect">
+          <option value="first_person_sg">First Person Singular ("I")</option>
+          <option value="hedging_rate">Hedging Rate</option>
+          <option value="self_praise_rate">Self-Praise Rate</option>
+          <option value="sentiment_pos">Positive Sentiment</option>
+          <option value="avg_sentence_len">Avg Sentence Length</option>
+          <option value="certainty_rate">Certainty Rate</option>
+          <option value="threat_rate">Threat Rate</option>
+          <option value="cognitive_rate">Cognitive Rate</option>
+        </select>
+      </div>
+    </div>
+    <div class="chart-container" data-label="Feature Over Time">
+      <div id="timeSeriesPlot" style="height:380px;"></div>
+    </div>
+  </section>
+
+  <!-- ML RESULTS -->
+  <section class="section">
+    <div class="section-header">
+      <h2 class="section-title">Classification Model <button class="info-btn" data-info="classification_model">?</button></h2>
+      <span class="section-tag">Logistic Regression</span>
+    </div>
+    <div class="two-col">
+      <div class="ml-panel">
+        <div class="ml-auc" id="mlAUC">&mdash;</div>
+        <div class="ml-auc-label">ROC AUC Score</div>
+        <div class="ml-model-name" id="mlModelName"></div>
+        <p style="font-size:13px;color:var(--text-muted);margin-top:16px;">
+          5-fold stratified cross-validation on 25 linguistic features.
+          Balanced class weights to handle ~16% concealment prevalence.
+        </p>
+      </div>
+      <div class="ml-panel">
+        <div style="font-family:var(--font-mono);font-size:10px;letter-spacing:2px;text-transform:uppercase;color:var(--text-muted);margin-bottom:16px;display:flex;align-items:center;gap:8px;">
+          Feature Importances <button class="info-btn" data-info="feature_importances">?</button>
+        </div>
+        <div id="featureImportances"></div>
+      </div>
+    </div>
+
+    <!-- Model comparison -->
+    <div class="model-compare" id="modelCompare"></div>
+  </section>
+
+  <!-- CONCEALMENT SCORE OVER TIME -->
+  <section class="section">
+    <div class="section-header">
+      <h2 class="section-title">Concealment Score Over Time <button class="info-btn" data-info="score_over_time">?</button></h2>
+      <div style="display:flex;gap:12px;align-items:center;flex-wrap:wrap;">
+        <select id="scoreEventFilter" multiple style="min-width:240px;height:auto;max-height:160px;padding:4px;">
+        </select>
+        <button id="scoreEventAll" style="background:var(--bg-card);border:1px solid var(--border);color:var(--text-secondary);font-family:var(--font-mono);font-size:10px;padding:6px 10px;cursor:pointer;border-radius:2px;">All</button>
+        <button id="scoreEventNone" style="background:var(--bg-card);border:1px solid var(--border);color:var(--text-secondary);font-family:var(--font-mono);font-size:10px;padding:6px 10px;cursor:pointer;border-radius:2px;">None</button>
+        <span style="color:var(--text-muted);font-family:var(--font-mono);font-size:10px;margin-left:8px;">EMA days:</span>
+        <input type="number" id="emaDaysInput" value="30" min="5" max="180" step="5"
+          style="background:var(--bg-card);border:1px solid var(--border);color:var(--text-primary);font-family:var(--font-mono);font-size:12px;padding:4px 8px;border-radius:2px;width:60px;text-align:center;">
+        <label style="display:flex;align-items:center;gap:4px;cursor:pointer;font-family:var(--font-mono);font-size:10px;color:var(--text-secondary);margin-left:8px;">
+          <input type="checkbox" id="showCtxScore" checked style="accent-color:var(--accent-teal);cursor:pointer;">
+          Contextual score
+        </label>
+      </div>
+    </div>
+    <p class="section-desc">
+      Each speech's concealment probability from the ML model (cross-validated, no data leakage).
+      The gold line is the EMA. The teal line is the contextual score (combines ML score with neighborhood signals).
+      Shaded regions show concealment windows for selected events.
+    </p>
+    <div id="scoreTpFpSummary" style="display:flex;gap:24px;margin-bottom:12px;font-family:var(--font-mono);font-size:11px;"></div>
+    <div class="chart-container" data-label="Score Timeline">
+      <div id="scoreTimeline" style="height:480px;"></div>
+    </div>
+  </section>
+
+  <!-- CLASSIFIER PERFORMANCE (NEW) -->
+  <section class="section">
+    <div class="section-header">
+      <h2 class="section-title">Classifier Performance <button class="info-btn" data-info="classifier_performance">?</button></h2>
+      <span class="section-tag">False Positive / False Negative Analysis</span>
+    </div>
+    <p class="section-desc">
+      With only ~16% of speeches occurring during concealment, the classifier must balance
+      catching real concealment (recall) against not crying wolf (precision). The table below
+      shows exactly how many false alarms you get per correct detection at every threshold.
+    </p>
+
+    <!-- FP/TP callout -->
+    <div class="fp-callout" id="fpCallout"></div>
+
+    <div class="two-col" style="margin-top:24px;">
+      <div class="chart-container" data-label="ROC Curve">
+        <div id="rocPlot" style="height:400px;"></div>
+      </div>
+      <div class="chart-container" data-label="Precision vs Recall">
+        <div id="precRecallPlot" style="height:400px;"></div>
+      </div>
+    </div>
+
+    <div class="two-col" style="margin-top:24px;">
+      <div class="chart-container" data-label="False Positives per True Positive">
+        <div id="fpPerTpPlot" style="height:360px;"></div>
+      </div>
+      <div class="chart-container" data-label="Threshold Sweep" style="overflow-x:auto;">
+        <table class="thresh-table" id="threshTable"></table>
+      </div>
+    </div>
+  </section>
+
+  <!-- SPEECH TABLE -->
+  <section class="section">
+    <div class="section-header">
+      <h2 class="section-title">Speech Database</h2>
+      <span class="section-tag" id="tableCount">713 speeches</span>
+    </div>
+    <div style="margin-bottom:16px;display:flex;gap:12px;align-items:center;">
+      <select id="tableFilter">
+        <option value="all">All Speeches</option>
+        <option value="concealment">Concealment Only</option>
+        <option value="baseline">Baseline Only</option>
+      </select>
+      <input type="text" id="tableSearch" placeholder="Search title or location..."
+        style="background:var(--bg-card);border:1px solid var(--border);color:var(--text-primary);
+        font-family:var(--font-mono);font-size:12px;padding:8px 12px;border-radius:2px;width:260px;">
+    </div>
+    <div class="table-container">
+      <table>
+        <thead>
+          <tr>
+            <th data-sort="date" class="sorted">Date</th>
+            <th data-sort="title">Title / Location</th>
+            <th data-sort="word_count">Words</th>
+            <th data-sort="first_person_sg">"I" Rate <button class="info-btn" data-info="first_person_sg" onclick="event.stopPropagation()">?</button></th>
+            <th data-sort="self_praise_rate">Self-Praise <button class="info-btn" data-info="self_praise_rate" onclick="event.stopPropagation()">?</button></th>
+            <th data-sort="hedging_rate">Hedging <button class="info-btn" data-info="hedging_rate" onclick="event.stopPropagation()">?</button></th>
+            <th data-sort="sentiment_pos">Pos Sentiment <button class="info-btn" data-info="sentiment_pos" onclick="event.stopPropagation()">?</button></th>
+            <th data-sort="avg_sentence_len">Sent Len <button class="info-btn" data-info="avg_sentence_len" onclick="event.stopPropagation()">?</button></th>
+            <th>Status</th>
+          </tr>
+        </thead>
+        <tbody id="speechTableBody"></tbody>
+      </table>
+    </div>
+    <div class="pagination">
+      <button id="prevPage" disabled>&larr; Prev</button>
+      <span class="page-info" id="pageInfo">Page 1</span>
+      <button id="nextPage">Next &rarr;</button>
+    </div>
+  </section>
+
+  <footer class="footer">
+    <div>Trump Speech Concealment Detection System &middot; Data: TRUMP-CHRONOS (HuggingFace) &middot; 656,136 sentences analyzed</div>
+    <div style="margin-top:4px;">Features derived from deception detection literature (Van der Zee et al., Psychological Science)</div>
+  </footer>
+</div>
+
+<script>
+const PLOTLY_LAYOUT_BASE = {
+  paper_bgcolor: 'rgba(0,0,0,0)',
+  plot_bgcolor: 'rgba(17,19,24,1)',
+  font: { family: 'DM Mono, monospace', size: 11, color: '#8b91a5' },
+  margin: { l: 60, r: 20, t: 20, b: 50 },
+  xaxis: { gridcolor: '#252a36', zerolinecolor: '#252a36', linecolor: '#252a36' },
+  yaxis: { gridcolor: '#252a36', zerolinecolor: '#252a36', linecolor: '#252a36' },
+};
+
+const PLOTLY_CONFIG = { displayModeBar: false, responsive: true };
+
+const CAT_COLORS = {
+  military: '#e74c3c',
+  trade: '#3498db',
+  diplomatic: '#27ae60',
+  domestic: '#e67e22',
+  personnel: '#9b59b6',
+};
+
+const FEATURE_LABELS = {
+  first_person_sg: '"I/me/my" rate',
+  first_person_pl: '"We/us/our" rate',
+  third_person: '3rd person rate',
+  negation_rate: 'Negation rate',
+  exclusive_rate: 'Exclusive words',
+  cognitive_rate: 'Cognitive words',
+  tentative_rate: 'Tentative words',
+  certainty_rate: 'Certainty words',
+  emotion_rate: 'Emotional language',
+  positive_emo: 'Positive emotion',
+  negative_emo: 'Negative emotion',
+  avg_sentence_len: 'Avg sentence length',
+  avg_word_len: 'Avg word length',
+  long_word_rate: 'Long words (6+ chars)',
+  flesch_kincaid: 'Flesch-Kincaid grade',
+  type_token_ratio: 'Vocabulary diversity',
+  superlative_rate: 'Superlatives',
+  self_praise_rate: 'Self-praise',
+  threat_rate: 'Threat language',
+  hedging_rate: 'Hedging phrases',
+  sentiment_compound: 'Sentiment (compound)',
+  sentiment_pos: 'Positive sentiment',
+  sentiment_neg: 'Negative sentiment',
+  populism_ratio: 'Populism ratio',
+  full_populism_ratio: 'Full populism ratio',
+};
+
+const FINDING_INTERP = {
+  avg_sentence_len: 'More deliberate, structured speech \u2014 less off-the-cuff',
+  sentiment_pos: 'Overcompensating with positivity to mask concealed tension',
+  flesch_kincaid: 'Speaking at a higher grade level \u2014 more presidential register',
+  self_praise_rate: 'Less bravado and bluster \u2014 fewer "believe me" moments',
+  type_token_ratio: 'Using a wider vocabulary \u2014 less repetitive, more careful',
+  positive_emo: 'Elevated positive emotional language \u2014 projecting calm',
+  avg_word_len: 'Using longer, more formal words than usual',
+  first_person_sg: 'Psychological distancing \u2014 avoids "I" (classic deception signal)',
+  long_word_rate: 'More complex vocabulary deployed',
+  emotion_rate: 'Overall emotional language drops \u2014 more measured tone',
+  threat_rate: 'Less aggressive and threatening \u2014 avoiding confrontation',
+  cognitive_rate: 'Fewer "I think/know/believe" \u2014 avoids cognitive commitment',
+  certainty_rate: 'More absolute language \u2014 overcompensating with conviction',
+  sentiment_compound: 'Overall sentiment skews more positive',
+};
+
+// ─── METHODOLOGY DEFINITIONS ──────────────────────────────────────
+const METHODOLOGY = {
+  // Stats
+  speeches_analyzed: {
+    title: 'Data Source',
+    body: 'All speeches come from the TRUMP-CHRONOS dataset on HuggingFace (coastalcph/populism-trump-chronos). Includes rallies, press conferences, and official remarks from 2015-2025. Each speech is the full verbatim transcript with sentence-level populism annotations.'
+  },
+  concealment_period: {
+    title: 'Concealment Window',
+    body: 'A speech is labeled "concealment" if it falls between a decision date and its public announcement date. Decision dates are sourced from investigative reporting, memoirs, and contemporaneous accounts (e.g., "Trump told Lester Holt he decided before getting the Rosenstein memo"). Only speeches given during this window are counted.'
+  },
+  baseline: {
+    title: 'Baseline Classification',
+    body: 'Any speech NOT inside any concealment window. These represent Trump\'s normal speaking patterns. The comparison is always concealment vs. baseline to isolate the signal of active concealment.'
+  },
+  auc: {
+    title: 'ROC AUC (Area Under Curve)',
+    body: 'Measures the classifier\'s ability to rank concealment speeches higher than baseline speeches. 1.0 = perfect separation, 0.5 = random guessing.\n\nComputed via 5-fold stratified cross-validation: the model never sees the speech it\'s predicting, preventing overfitting. "Stratified" means each fold preserves the ~16% concealment ratio.'
+  },
+  events_tracked: {
+    title: 'Events Tracked',
+    body: '15 major decisions where reporting established a gap between decision and announcement. Includes 2 control events (same-day decisions like the North Korea summit acceptance) to validate the methodology. Categories: military, trade, diplomatic, domestic, personnel.\n\nConfidence rated low/medium/high based on sourcing quality for the decision date.'
+  },
+
+  // Section-level
+  key_findings: {
+    title: 'Statistical Testing',
+    body: 'Each feature is compared between concealment (n=29) and baseline (n=684) speeches using Welch\'s t-test (does not assume equal variance). p-values are corrected for multiple testing using Benjamini-Hochberg FDR at \u03b1=0.05.\n\nEffect sizes reported as Cohen\'s d:\n  d=0.2 small, d=0.5 medium, d=0.8 large\n\nConfidence intervals via 10,000-iteration bootstrap resampling of the difference in means.'
+  },
+  stat_significance: {
+    title: 'Volcano Plot & Effect Sizes',
+    body: 'Volcano plot: x-axis is Cohen\'s d (effect size), y-axis is -log\u2081\u2080(adjusted p-value). Points above the red line (p=0.05) are statistically significant after FDR correction. Gold = significant, gray = not significant.\n\nBar chart: same data as horizontal bars sorted by absolute effect size. Red bars = higher during concealment, blue = lower during concealment.'
+  },
+  concealment_events: {
+    title: 'Event Selection Criteria',
+    body: 'Events selected where credible reporting establishes:\n1. A decision was made at a specific time\n2. It was not publicly announced until later\n3. Trump gave speeches during the gap\n\nSources include: NYT/WaPo/WSJ reporting, memoirs (Bolton, Mattis), Congressional testimony, and Trump\'s own statements (e.g., "I decided this a long time ago").\n\nControl events (0-day gap) validate that the model doesn\'t flag all speeches near big events.'
+  },
+  classification_model: {
+    title: 'Logistic Regression Details',
+    body: 'Model: Logistic Regression with L2 regularization (C=0.1)\nFeatures: 25 linguistic metrics, z-score standardized\nClass weights: Balanced (upweights minority class by ~24x)\nValidation: 5-fold stratified cross-validation\n\nL2 regularization (C=0.1) keeps coefficients small, preventing any single feature from dominating. Balanced class weights address the 29:684 class imbalance.\n\nAlso tested: Random Forest (200 trees, depth 5) and Gradient Boosting (100 trees, depth 3). Logistic Regression wins on AUC.'
+  },
+  feature_importances: {
+    title: 'Model Coefficients',
+    body: 'These are the actual logistic regression coefficients after L2 regularization. Positive = feature increases concealment probability. Negative = feature decreases it.\n\nFeatures are z-score standardized, so coefficients are directly comparable: a coefficient of 1.0 means a 1-standard-deviation increase in that feature multiplies the odds of concealment by e\u00b9 \u2248 2.7x.\n\nThese differ from Cohen\'s d (which measures raw group differences) because the model accounts for feature correlations.'
+  },
+  score_over_time: {
+    title: 'Concealment Score Timeline',
+    body: 'Each point is a speech\'s concealment probability from the ML model. Scores are cross-validated (5-fold stratified CV): each speech is scored by a model that never saw it during training, preventing overfitting.\n\nThe gold line is a 30-day exponential moving average (EMA), computed as:\n  EMA_t = α × score_t + (1-α) × EMA_{t-1}\nwhere α = 2/(span+1) = 2/31 ≈ 0.065.\n\nThe red dashed line marks the optimal decision threshold (max F1 score). Shaded regions show known concealment windows.\n\nNon-linear features (squared terms) and interaction effects (e.g., "I" rate × self-praise) are included in the model, allowing it to capture patterns like "when both ego-distancing AND formality increase simultaneously."'
+  },
+  classifier_performance: {
+    title: 'Threshold & Error Analysis',
+    body: 'The classifier outputs a probability (0-1) for each speech. The threshold determines the cutoff: speech is flagged if P \u2265 threshold.\n\nLower threshold: catches more true concealment but also more false alarms.\nHigher threshold: fewer false alarms but misses more real concealment.\n\n"FP per TP" is the key metric: how many false alarms for each correct detection? At threshold 0.70, you get 2.1 false alarms per real catch \u2014 meaning 1 in 3 flagged speeches is actually concealment.'
+  },
+
+  // Features
+  first_person_sg: {
+    title: '"I/me/my" Rate \u2014 Measurement',
+    body: 'Count of first-person singular pronouns per 1,000 words.\nWord list: I, me, my, mine, myself\n\nFrom deception detection literature: deceivers use fewer first-person pronouns to psychologically distance themselves from their statements (Newman et al. 2003, "Lying Words").'
+  },
+  self_praise_rate: {
+    title: 'Self-Praise Rate \u2014 Measurement',
+    body: 'Regex pattern matches per 1,000 words. Patterns include:\n\u2022 "believe me"\n\u2022 "nobody [else] knows/does/can"\n\u2022 "only I"\n\u2022 "I alone"\n\u2022 "I\'m the best/greatest/only"\n\u2022 "nobody better than me"\n\u2022 "I know more"\n\u2022 "I\'ve done more"\n\nThese are Trump-specific boast patterns not found in standard NLP dictionaries.'
+  },
+  hedging_rate: {
+    title: 'Hedging Phrases \u2014 Measurement',
+    body: 'Regex pattern matches per 1,000 words. Hedging phrases:\n\u2022 "soon", "shortly", "we\'ll see"\n\u2022 "stay tuned", "you\'ll find out"\n\u2022 "big announcement", "something big/great"\n\u2022 "watch what happens"\n\u2022 "you\'re going to see"\n\nThese are forward-looking teaser phrases Trump uses when hinting at unrevealed decisions. Surprisingly, hedging does NOT significantly increase during concealment (d=0.25, p=0.18) \u2014 he conceals by going formal, not by hinting.'
+  },
+  sentiment_pos: {
+    title: 'Positive Sentiment \u2014 Measurement',
+    body: 'VADER (Valence Aware Dictionary and sEntiment Reasoner) positive sentiment score. VADER is rule-based, tuned for social media/informal text, and handles:\n\u2022 Intensifiers ("very good" > "good")\n\u2022 Caps ("GREAT" > "great")\n\u2022 Negation ("not good")\n\u2022 Punctuation ("good!!!")\n\nThe "pos" score is the proportion of text that scores as positive (0-1 scale). Concealment speeches average 0.176 vs. baseline 0.158 (d=0.86).'
+  },
+  avg_sentence_len: {
+    title: 'Avg Sentence Length \u2014 Measurement',
+    body: 'Mean number of alphabetic tokens per sentence. Sentences detected by spaCy\'s sentencizer (rule-based, splits on punctuation).\n\nConcealment speeches average 11.4 words/sentence vs. baseline 9.9 (d=1.08, the strongest effect). This is the single most powerful signal: when concealing, Trump uses longer, more structured sentences rather than his trademark short, punchy fragments.'
+  },
+  flesch_kincaid: {
+    title: 'Flesch-Kincaid Grade Level',
+    body: 'Standard readability formula:\nFK = 0.39 \u00d7 (words/sentences) + 11.8 \u00d7 (syllables/words) - 15.59\n\nOutput is a US grade level (e.g., 5.0 = 5th grade reading level). Concealment speeches: grade 5.7 vs. baseline 4.8 (d=0.86). Still simple by political speech standards, but notably more complex for Trump.'
+  },
+  type_token_ratio: {
+    title: 'Type-Token Ratio \u2014 Measurement',
+    body: 'Vocabulary diversity: unique words / total words, computed as a rolling average over 100-word windows (to normalize for speech length).\n\nHigher TTR = more diverse vocabulary = less repetition. Concealment speeches: 0.641 vs. baseline 0.624 (d=0.74). During concealment, Trump repeats himself less \u2014 he\'s being more careful with word choice.'
+  },
+  cognitive_rate: {
+    title: 'Cognitive Words \u2014 Measurement',
+    body: 'Count per 1,000 words of cognitive process words:\nthink, know, believe, consider, realize, understand, figure, decide, mean, thought, knew, felt, wondered, assumed, supposed, recognized, conclude, suspect, imagine, recall, remember\n\nFrom LIWC-inspired dictionaries. Fewer cognitive words = avoiding mental state commitment, a known deception marker.'
+  },
+  certainty_rate: {
+    title: 'Certainty Words \u2014 Measurement',
+    body: 'Count per 1,000 words of absolutist language:\nalways, absolutely, definitely, certainly, completely, totally, entirely, clearly, obviously, undoubtedly, surely, unquestionably, positively, never, forever, guarantee, guaranteed, 100, percent\n\nSlightly elevated during concealment (d=0.31), suggesting overcompensation with conviction language.'
+  },
+  threat_rate: {
+    title: 'Threat Language \u2014 Measurement',
+    body: 'Count per 1,000 words of threat/coercion terms:\nwarn, warning, punishment, consequences, destroy, crush, obliterate, retaliate, retribution, devastate, annihilate, eliminate, wipe, fire, terminate, punish, pay, price, suffer\n\nLower during concealment (d=-0.46): when holding a secret, Trump becomes less aggressive and threatening.'
+  },
+  emotion_rate: {
+    title: 'Emotional Language \u2014 Measurement',
+    body: 'Empath lexicon "emotional" category, normalized and scaled to per-1,000 rate. Empath uses crowd-validated word embeddings to score text across 200 categories.\n\nLower during concealment (d=-0.50): overall emotional intensity drops. He becomes more measured, less reactive.'
+  },
+  positive_emo: {
+    title: 'Positive Emotion \u2014 Measurement',
+    body: 'Empath lexicon "positive_emotion" category, normalized to per-1,000 rate. Separate from VADER sentiment: Empath measures specific emotional vocabulary rather than overall valence.\n\nHigher during concealment (d=0.66): increased use of specifically positive emotional words.'
+  },
+  negative_emo: {
+    title: 'Negative Emotion \u2014 Measurement',
+    body: 'Empath lexicon "negative_emotion" category, normalized to per-1,000 rate. Slightly lower during concealment but not statistically significant after FDR correction (d=-0.32, p_adj=0.12).'
+  },
+  negation_rate: {
+    title: 'Negation Rate \u2014 Measurement',
+    body: 'Count per 1,000 words of negation terms:\nnot, no, never, neither, nor, don\'t, won\'t, can\'t, couldn\'t, wouldn\'t, shouldn\'t, doesn\'t, didn\'t, isn\'t, aren\'t, wasn\'t, weren\'t, haven\'t, hasn\'t, hadn\'t, nobody, nothing, nowhere, none\n\nFrom deception literature: liars sometimes use more negations. Not significant here (d=-0.15).'
+  },
+  exclusive_rate: {
+    title: 'Exclusive Words \u2014 Measurement',
+    body: 'Count per 1,000 words of distinction/exclusion terms:\nbut, except, without, however, whereas, although, unless, instead, rather, otherwise, nevertheless, nonetheless, yet, still, though\n\nFrom LIWC: exclusive words indicate nuanced thinking (distinguishing what happened from what didn\'t). Not significant in this analysis (d=0.01).'
+  },
+  tentative_rate: {
+    title: 'Tentative Words \u2014 Measurement',
+    body: 'Count per 1,000 words:\nmaybe, perhaps, might, possibly, guess, suppose, probably, seem, seems, appear, appears, hope, hopefully, potentially, presumably, arguably, apparently, roughly, approximately, somewhat\n\nNot significant after correction (d=-0.23).'
+  },
+  long_word_rate: {
+    title: 'Long Words (6+ chars) \u2014 Measurement',
+    body: 'Count of words with 6 or more characters per 1,000 words. A simple complexity proxy. Higher during concealment (d=0.51): more formal vocabulary.\n\nCorrelates with avg_word_len and flesch_kincaid but captures a different dimension of vocabulary complexity.'
+  },
+  avg_word_len: {
+    title: 'Average Word Length',
+    body: 'Mean character count of alphabetic tokens. Concealment: 4.17 vs. baseline: 4.07 chars (d=0.63). Longer words = more formal register.\n\nThis is a proxy for Latinate/formal vocabulary vs. Germanic/casual vocabulary (e.g., "terminate" vs. "fire").'
+  },
+  superlative_rate: {
+    title: 'Superlatives \u2014 Measurement',
+    body: 'Count per 1,000 words of Trump\'s characteristic superlative vocabulary:\ntremendous, incredible, unbelievable, fantastic, amazing, greatest, biggest, best, worst, horrible, terrible, disaster, genius, perfect, beautiful, wonderful, phenomenal, extraordinary, magnificent, spectacular, fabulous, massive, enormous, hugely, strongly, brilliantly\n\nNot significant (d=0.02): Trump uses superlatives at roughly the same rate regardless of concealment.'
+  },
+  populism_ratio: {
+    title: 'Populism Ratio \u2014 Measurement',
+    body: 'From CHRONOS dataset annotations. Each sentence has a pop_code:\n  0 = not populist\n  1 = somewhat populist\n  2 = populist\n  3 = fully populist\n\nPopulism ratio = proportion of sentences with pop_code \u2265 1. Full populism ratio = proportion with pop_code = 3.\n\nSlightly lower during concealment (d=-0.16) but not significant after correction.'
+  },
+  full_populism_ratio: {
+    title: 'Full Populism Ratio',
+    body: 'Proportion of sentences rated pop_code=3 (fully populist) in CHRONOS annotations. Not significant (d=0.04).'
+  },
+  sentiment_compound: {
+    title: 'VADER Compound Sentiment',
+    body: 'VADER\'s compound score: normalized weighted composite of positive, negative, and neutral scores. Range: -1 (most negative) to +1 (most positive).\n\nStatistically significant (p_adj < 0.001) but tiny effect (d=0.18) because most Trump speeches already score very high (near 1.0) \u2014 a ceiling effect.'
+  },
+  sentiment_neg: {
+    title: 'Negative Sentiment',
+    body: 'VADER negative sentiment proportion (0-1). Not significant (d=-0.08).'
+  },
+  first_person_pl: {
+    title: '"We/us/our" Rate',
+    body: 'Count per 1,000 words of first-person plural pronouns: we, us, our, ours, ourselves.\n\nNot significant (d=0.09). Unlike "I" usage, collective pronoun use doesn\'t shift during concealment.'
+  },
+  third_person: {
+    title: '3rd Person Rate',
+    body: 'Count per 1,000 words of third-person pronouns: he, him, his, she, her, they, them, their, it, etc.\n\nSlightly lower during concealment (d=-0.32) but not significant after FDR correction (p_adj=0.15).'
+  },
+};
+
+let DATA = null;
+let tableState = { page: 0, perPage: 25, sort: 'date', sortDir: -1, filter: 'all', search: '' };
+let expandedRow = null;
+let activeTooltip = null;
+
+// ─── TOOLTIP SYSTEM ───────────────────────────────────────────────
+function showTooltip(key, btn) {
+  hideTooltip();
+  const info = METHODOLOGY[key];
+  if (!info) return;
+
+  const tooltip = document.createElement('div');
+  tooltip.className = 'method-tooltip';
+  tooltip.innerHTML = `
+    <button class="tt-close" onclick="hideTooltip()">\u00d7</button>
+    <div class="tt-title">${info.title}</div>
+    <div class="tt-body">${info.body}</div>
+  `;
+  document.body.appendChild(tooltip);
+
+  // Position near button
+  const rect = btn.getBoundingClientRect();
+  let top = rect.bottom + 8;
+  let left = rect.left - 100;
+
+  // Keep on screen
+  if (left + 420 > window.innerWidth) left = window.innerWidth - 440;
+  if (left < 10) left = 10;
+  if (top + 300 > window.innerHeight) top = rect.top - 310;
+  if (top < 10) top = 10;
+
+  tooltip.style.top = top + 'px';
+  tooltip.style.left = left + 'px';
+  activeTooltip = tooltip;
+}
+
+function hideTooltip() {
+  if (activeTooltip) {
+    activeTooltip.remove();
+    activeTooltip = null;
+  }
+}
+
+// Click handler for all info buttons
+document.addEventListener('click', e => {
+  const btn = e.target.closest('.info-btn');
+  if (btn) {
+    e.preventDefault();
+    e.stopPropagation();
+    const key = btn.dataset.info;
+    if (activeTooltip && activeTooltip._key === key) {
+      hideTooltip();
+    } else {
+      showTooltip(key, btn);
+      if (activeTooltip) activeTooltip._key = key;
+    }
+    return;
+  }
+  // Click outside closes tooltip
+  if (activeTooltip && !e.target.closest('.method-tooltip')) {
+    hideTooltip();
+  }
+});
+
+// ─── DATA LOADING ─────────────────────────────────────────────────
+async function loadData() {
+  const res = await fetch('data.json');
+  DATA = await res.json();
+  renderAll();
+}
+
+function renderAll() {
+  const fns = [renderStats, renderFindings, renderVolcano, renderFeatureBars, renderEventTimeline, renderEventSelect, renderML, renderScoreTimeline, renderClassifierPerformance, renderTable];
+  for (const fn of fns) {
+    try { fn(); } catch(e) { console.error(`ERROR in ${fn.name}:`, e); }
+  }
+}
+
+function renderStats() {
+  const s = DATA.stats;
+  document.getElementById('statSpeeches').textContent = s.total_speeches.toLocaleString();
+  document.getElementById('statConcealment').textContent = s.concealment_speeches;
+  document.getElementById('statBaseline').textContent = s.baseline_speeches;
+  document.getElementById('statEvents').textContent = s.total_events;
+  const auc = DATA.analysis?.ml?.best_auc;
+  document.getElementById('statAUC').textContent = auc ? auc.toFixed(3) : '\u2014';
+  if (s.date_range?.length === 2) {
+    document.getElementById('statDateRange').textContent =
+      s.date_range[0].slice(0, 4) + '\u2013' + s.date_range[1].slice(0, 4);
+  }
+}
+
+function renderFindings() {
+  const grid = document.getElementById('findingsGrid');
+  const agg = DATA.analysis?.aggregate || [];
+  const sig = agg.filter(r => r.p_adjusted < 0.05).sort((a, b) => Math.abs(b.cohens_d) - Math.abs(a.cohens_d));
+
+  grid.innerHTML = sig.map(r => {
+    const up = r.cohens_d > 0;
+    return `
+      <div class="finding-card">
+        <button class="info-btn" data-info="${r.feature}">?</button>
+        <div class="finding-direction ${up ? 'up' : 'down'}">${up ? '\u25b2 Higher' : '\u25bc Lower'} during concealment</div>
+        <div class="finding-feature">${FEATURE_LABELS[r.feature] || r.feature}</div>
+        <div class="finding-effect">d = ${r.cohens_d.toFixed(3)} \u00b7 p = ${r.p_adjusted < 0.001 ? '<0.001' : r.p_adjusted.toFixed(4)}</div>
+        <div class="finding-interpretation">${FINDING_INTERP[r.feature] || ''}</div>
+      </div>`;
+  }).join('');
+}
+
+function renderVolcano() {
+  const agg = DATA.analysis?.aggregate || [];
+  if (!agg.length) return;
+
+  const x = agg.map(r => r.cohens_d);
+  const y = agg.map(r => -Math.log10(Math.max(r.p_adjusted, 1e-10)));
+  const labels = agg.map(r => FEATURE_LABELS[r.feature] || r.feature);
+  const sig = agg.map(r => r.p_adjusted < 0.05);
+  const colors = sig.map(s => s ? '#f39c12' : '#565d73');
+  const sizes = sig.map(s => s ? 10 : 6);
+
+  const trace = {
+    x, y,
+    text: labels,
+    mode: 'markers+text',
+    type: 'scatter',
+    marker: { color: colors, size: sizes, line: { width: 0 } },
+    textposition: sig.map((s, i) => {
+      if (!s) return 'none';
+      return x[i] > 0 ? 'top right' : 'top left';
+    }),
+    textfont: { size: 9, color: '#e8eaf0', family: 'DM Mono' },
+    hovertemplate: '<b>%{text}</b><br>Cohen\'s d: %{x:.3f}<br>-log10(p): %{y:.2f}<extra></extra>',
+  };
+
+  const sigLine = -Math.log10(0.05);
+  const layout = {
+    ...PLOTLY_LAYOUT_BASE,
+    xaxis: { ...PLOTLY_LAYOUT_BASE.xaxis, title: { text: "Cohen's d (effect size)", font: { size: 10 } }, zeroline: true, zerolinecolor: '#2f3545' },
+    yaxis: { ...PLOTLY_LAYOUT_BASE.yaxis, title: { text: '-log\u2081\u2080(p adjusted)', font: { size: 10 } } },
+    shapes: [{
+      type: 'line', x0: -1.5, x1: 1.5, y0: sigLine, y1: sigLine,
+      line: { color: '#e74c3c', width: 1, dash: 'dot' }
+    }],
+    annotations: [{
+      x: 1.3, y: sigLine + 0.15, text: 'p = 0.05',
+      font: { size: 9, color: '#e74c3c', family: 'DM Mono' },
+      showarrow: false,
+    }],
+  };
+
+  Plotly.newPlot('volcanoPlot', [trace], layout, PLOTLY_CONFIG);
+}
+
+function renderFeatureBars() {
+  const agg = DATA.analysis?.aggregate || [];
+  if (!agg.length) return;
+
+  const sorted = [...agg].sort((a, b) => Math.abs(a.cohens_d) - Math.abs(b.cohens_d));
+  const features = sorted.map(r => FEATURE_LABELS[r.feature] || r.feature);
+  const effects = sorted.map(r => r.cohens_d);
+  const sig = sorted.map(r => r.p_adjusted < 0.05);
+  const colors = effects.map((e, i) => {
+    if (!sig[i]) return '#565d73';
+    return e > 0 ? '#e74c3c' : '#3498db';
+  });
+
+  const trace = {
+    y: features, x: effects,
+    type: 'bar',
+    orientation: 'h',
+    marker: { color: colors },
+    hovertemplate: '<b>%{y}</b><br>Cohen\'s d: %{x:.3f}<extra></extra>',
+  };
+
+  const layout = {
+    ...PLOTLY_LAYOUT_BASE,
+    margin: { l: 150, r: 20, t: 10, b: 40 },
+    xaxis: { ...PLOTLY_LAYOUT_BASE.xaxis, title: { text: "Cohen's d", font: { size: 10 } }, zeroline: true, zerolinecolor: '#2f3545' },
+    yaxis: { ...PLOTLY_LAYOUT_BASE.yaxis, automargin: true, tickfont: { size: 10 } },
+    bargap: 0.3,
+  };
+
+  Plotly.newPlot('featureBars', [trace], layout, PLOTLY_CONFIG);
+}
+
+function renderEventTimeline() {
+  const events = DATA.events || [];
+  if (!events.length) return;
+
+  const shapes = [];
+  const annotations = [];
+
+  events.forEach((e, i) => {
+    const color = CAT_COLORS[e.category] || '#8b91a5';
+    if (e.concealment_days > 0) {
+      shapes.push({
+        type: 'rect',
+        x0: e.decision_date, x1: e.announcement_date,
+        y0: 0, y1: 1, yref: 'paper',
+        fillcolor: color, opacity: 0.08,
+        line: { width: 0 },
+      });
+    }
+    shapes.push({
+      type: 'line',
+      x0: e.announcement_date, x1: e.announcement_date,
+      y0: 0, y1: 0.7, yref: 'paper',
+      line: { color: color, width: 1.5 },
+    });
+    const yPos = (i % 3) * 0.25 + 0.75;
+    annotations.push({
+      x: e.announcement_date,
+      y: yPos, yref: 'paper',
+      text: e.event_name.length > 28 ? e.event_name.slice(0, 26) + '\u2026' : e.event_name,
+      font: { size: 9, color: '#e8eaf0', family: 'DM Mono' },
+      showarrow: true, arrowcolor: color, arrowwidth: 1,
+      ax: 0, ay: -25,
+      bgcolor: 'rgba(17,19,24,0.9)',
+      borderpad: 3,
+    });
+  });
+
+  const speechDates = DATA.speeches.map(s => s.date);
+  const speechY = DATA.speeches.map(() => 0);
+  const speechColors = DATA.speeches.map(s => s.is_concealment ? '#e74c3c' : '#252a36');
+  const speechSizes = DATA.speeches.map(s => s.is_concealment ? 6 : 2);
+
+  const trace = {
+    x: speechDates, y: speechY,
+    mode: 'markers',
+    type: 'scatter',
+    marker: { color: speechColors, size: speechSizes, opacity: 0.6 },
+    hovertemplate: '%{x}<extra></extra>',
+  };
+
+  const layout = {
+    ...PLOTLY_LAYOUT_BASE,
+    margin: { l: 40, r: 20, t: 40, b: 40 },
+    xaxis: { ...PLOTLY_LAYOUT_BASE.xaxis, type: 'date', tickformat: '%b %Y', dtick: 'M6' },
+    yaxis: { visible: false, range: [-0.5, 0.5] },
+    shapes, annotations,
+    showlegend: false,
+  };
+
+  Plotly.newPlot('eventTimeline', [trace], layout, PLOTLY_CONFIG);
+
+  // Show more detailed dates when zoomed in
+  let _lastTickFmt = '%b %Y';
+  document.getElementById('eventTimeline').on('plotly_relayout', (e) => {
+    if (e['xaxis.range[0]'] && e['xaxis.range[1]']) {
+      const d0 = new Date(e['xaxis.range[0]']), d1 = new Date(e['xaxis.range[1]']);
+      const months = (d1 - d0) / (30.44 * 86400000);
+      let fmt, dt;
+      if (months <= 6) { fmt = '%b %d, %Y'; dt = 'M1'; }
+      else if (months <= 24) { fmt = '%b %Y'; dt = 'M3'; }
+      else { fmt = '%b %Y'; dt = 'M6'; }
+      if (fmt !== _lastTickFmt) {
+        _lastTickFmt = fmt;
+        Plotly.relayout('eventTimeline', { 'xaxis.tickformat': fmt, 'xaxis.dtick': dt });
+      }
+    } else if (e['xaxis.autorange']) {
+      _lastTickFmt = '%b %Y';
+    }
+  });
+
+  const legend = document.getElementById('timelineLegend');
+  const cats = ['military', 'trade', 'diplomatic', 'domestic', 'personnel'];
+  legend.innerHTML = cats.map(c =>
+    `<div class="legend-item"><div class="legend-dot" style="background:${CAT_COLORS[c]}"></div>${c}</div>`
+  ).join('');
+}
+
+function renderEventSelect() {
+  const sel = document.getElementById('eventSelect');
+  DATA.events.forEach(e => {
+    const opt = document.createElement('option');
+    opt.value = e.id;
+    opt.textContent = `${e.event_name} (${e.concealment_days}d)`;
+    sel.appendChild(opt);
+  });
+  sel.addEventListener('change', renderTimeSeries);
+  document.getElementById('featureSelect').addEventListener('change', renderTimeSeries);
+  if (DATA.events.length) {
+    const longEvents = DATA.events.filter(e => e.concealment_days > 5);
+    sel.value = longEvents.length ? longEvents[longEvents.length - 1].id : DATA.events[0].id;
+    renderTimeSeries();
+  }
+}
+
+function renderTimeSeries() {
+  const eventId = document.getElementById('eventSelect').value;
+  const feature = document.getElementById('featureSelect').value;
+  if (!eventId) return;
+
+  const event = DATA.events.find(e => e.id === eventId);
+  if (!event) return;
+
+  const dDate = new Date(event.decision_date);
+  const aDate = new Date(event.announcement_date);
+
+  const speeches = DATA.speeches.filter(s => {
+    const sd = new Date(s.date);
+    const diff = Math.abs((aDate - sd) / (1000 * 60 * 60 * 24));
+    return diff <= 120;
+  }).sort((a, b) => a.date.localeCompare(b.date));
+
+  const dates = speeches.map(s => s.date);
+  const values = speeches.map(s => s.features[feature] || 0);
+  const isConc = speeches.map(s => {
+    const sd = new Date(s.date);
+    return sd >= dDate && sd <= aDate;
+  });
+
+  const colors = isConc.map(c => c ? '#e74c3c' : '#3498db');
+  const sizes = isConc.map(c => c ? 10 : 6);
+
+  const trace = {
+    x: dates, y: values,
+    mode: 'markers+lines',
+    type: 'scatter',
+    marker: { color: colors, size: sizes, line: { width: 0 } },
+    line: { color: '#3498db', width: 1, shape: 'spline' },
+    hovertemplate: '<b>%{x}</b><br>' + (FEATURE_LABELS[feature] || feature) + ': %{y:.3f}<extra></extra>',
+  };
+
+  const shapes = [{
+    type: 'rect',
+    x0: event.decision_date, x1: event.announcement_date,
+    y0: 0, y1: 1, yref: 'paper',
+    fillcolor: 'rgba(231,76,60,0.1)',
+    line: { color: 'rgba(231,76,60,0.3)', width: 1 },
+  }];
+
+  const annots = [
+    {
+      x: event.decision_date, y: 1, yref: 'paper',
+      text: 'Decision', font: { size: 9, color: '#e74c3c', family: 'DM Mono' },
+      showarrow: false, yanchor: 'bottom',
+    },
+    {
+      x: event.announcement_date, y: 1, yref: 'paper',
+      text: 'Announcement', font: { size: 9, color: '#e74c3c', family: 'DM Mono' },
+      showarrow: false, yanchor: 'bottom',
+    },
+  ];
+
+  const baseVals = values.filter((_, i) => !isConc[i]);
+  if (baseVals.length) {
+    const baseMean = baseVals.reduce((a, b) => a + b, 0) / baseVals.length;
+    shapes.push({
+      type: 'line',
+      x0: dates[0], x1: dates[dates.length - 1],
+      y0: baseMean, y1: baseMean,
+      line: { color: '#565d73', width: 1, dash: 'dot' },
+    });
+    annots.push({
+      x: dates[dates.length - 1], y: baseMean,
+      text: `baseline: ${baseMean.toFixed(2)}`,
+      font: { size: 9, color: '#565d73', family: 'DM Mono' },
+      showarrow: false, xanchor: 'left', xshift: 5,
+    });
+  }
+
+  const layout = {
+    ...PLOTLY_LAYOUT_BASE,
+    xaxis: { ...PLOTLY_LAYOUT_BASE.xaxis, type: 'date' },
+    yaxis: { ...PLOTLY_LAYOUT_BASE.yaxis, title: { text: FEATURE_LABELS[feature] || feature, font: { size: 10 } } },
+    shapes, annotations: annots,
+  };
+
+  Plotly.newPlot('timeSeriesPlot', [trace], layout, PLOTLY_CONFIG);
+}
+
+function renderML() {
+  const ml = DATA.analysis?.ml || {};
+  document.getElementById('mlAUC').textContent = ml.best_auc ? ml.best_auc.toFixed(3) : '\u2014';
+  document.getElementById('mlModelName').textContent = ml.best_model || '';
+
+  // Use actual model coefficients if available, fall back to Cohen's d
+  const importances = ml.feature_importances || [];
+  let sorted;
+  if (importances.length) {
+    sorted = importances.slice(0, 10);
+  } else {
+    const agg = DATA.analysis?.aggregate || [];
+    sorted = [...agg].sort((a, b) => Math.abs(b.cohens_d) - Math.abs(a.cohens_d)).slice(0, 10).map(r => ({
+      feature: r.feature, importance: r.cohens_d
+    }));
+  }
+  const maxAbs = Math.max(...sorted.map(r => Math.abs(r.importance)));
+
+  const container = document.getElementById('featureImportances');
+  container.innerHTML = sorted.map(r => {
+    const pct = (Math.abs(r.importance) / maxAbs * 100).toFixed(0);
+    const cls = r.importance > 0 ? 'positive' : 'negative';
+    const dir = r.importance > 0 ? '+' : '-';
+    return `
+      <div class="importance-bar">
+        <span class="importance-label"><button class="info-btn" data-info="${r.feature}">?</button> ${FEATURE_LABELS[r.feature] || r.feature}</span>
+        <div class="importance-track">
+          <div class="importance-fill ${cls}" style="width:${pct}%"></div>
+        </div>
+        <span class="importance-value">${dir}${Math.abs(r.importance).toFixed(3)}</span>
+      </div>`;
+  }).join('');
+
+  // Model comparison cards
+  const allModels = ml.all_models || {};
+  const compare = document.getElementById('modelCompare');
+  if (Object.keys(allModels).length) {
+    compare.innerHTML = Object.entries(allModels).map(([name, m]) => {
+      const isBest = name === ml.best_model;
+      return `
+        <div class="model-card ${isBest ? 'best' : ''}">
+          <div class="model-card-name">${name}${isBest ? ' \u2605' : ''}</div>
+          <div class="model-stat"><span class="model-stat-key">AUC</span><span class="model-stat-val">${m.auc.toFixed(3)}</span></div>
+          <div class="model-stat"><span class="model-stat-key">Precision</span><span class="model-stat-val">${m.precision.toFixed(3)}</span></div>
+          <div class="model-stat"><span class="model-stat-key">Recall</span><span class="model-stat-val">${m.recall.toFixed(3)}</span></div>
+          <div class="model-stat"><span class="model-stat-key">F1</span><span class="model-stat-val">${m.f1.toFixed(3)}</span></div>
+          <div class="model-stat"><span class="model-stat-key">TP / FP</span><span class="model-stat-val">${m.tp} / ${m.fp}</span></div>
+          <div class="model-stat"><span class="model-stat-key">FN / TN</span><span class="model-stat-val">${m.fn} / ${m.tn}</span></div>
+        </div>`;
+    }).join('');
+  }
+}
+
+// ─── SCORE OVER TIME ─────────────────────────────────────────────
+function renderScoreTimeline() {
+  const speeches = DATA.speeches.filter(s => s.score != null).sort((a, b) => a.date.localeCompare(b.date));
+  if (!speeches.length) return;
+
+  // Populate event filter dropdown
+  const sel = document.getElementById('scoreEventFilter');
+  sel.innerHTML = DATA.events.map(e =>
+    `<option value="${e.id}" selected>${e.event_name} (${e.concealment_days}d)</option>`
+  ).join('');
+
+  function drawScoreChart() {
+    const selectedEvents = Array.from(sel.selectedOptions).map(o => o.value);
+    const showCtx = document.getElementById('showCtxScore').checked;
+
+    const dates = speeches.map(s => s.date);
+    const scores = speeches.map(s => s.score);
+    const ctxScores = speeches.map(s => s.ctx_score != null ? s.ctx_score : s.score);
+    const labels = speeches.map(s => s.is_concealment ? 1 : 0);
+
+    // EMA with user-specified span
+    const span = parseInt(document.getElementById('emaDaysInput').value) || 30;
+    const alpha = 2 / (span + 1);
+    const displayScores = showCtx ? ctxScores : scores;
+    const ema = [displayScores[0]];
+    for (let i = 1; i < displayScores.length; i++) {
+      const dayGap = (new Date(dates[i]) - new Date(dates[i-1])) / 86400000;
+      if (dayGap > 60) {
+        ema.push(displayScores[i]);
+      } else {
+        ema.push(alpha * displayScores[i] + (1 - alpha) * ema[i - 1]);
+      }
+    }
+
+    // Find optimal threshold
+    const ctxAnalysis = DATA.analysis?.contextual || {};
+    const mlAnalysis = DATA.analysis?.ml || {};
+    const optThresh = showCtx
+      ? (ctxAnalysis.optimal_threshold || 0.55)
+      : (mlAnalysis.optimal_threshold || 0.30);
+
+    // Compute TP/FP/FN/TN at current threshold
+    let tp = 0, fp = 0, fn = 0, tn = 0;
+    for (let i = 0; i < labels.length; i++) {
+      const flagged = displayScores[i] >= optThresh;
+      if (labels[i] === 1 && flagged) tp++;
+      else if (labels[i] === 0 && flagged) fp++;
+      else if (labels[i] === 1 && !flagged) fn++;
+      else tn++;
+    }
+    const prec = (tp + fp) > 0 ? (tp / (tp + fp)) : 0;
+    const recall = (tp + fn) > 0 ? (tp / (tp + fn)) : 0;
+
+    // Update TP/FP summary above chart
+    document.getElementById('scoreTpFpSummary').innerHTML = `
+      <span style="color:var(--accent-green);">TP: <b>${tp}</b></span>
+      <span style="color:var(--accent-red);">FP: <b>${fp}</b></span>
+      <span style="color:var(--text-muted);">FN: ${fn}</span>
+      <span style="color:var(--text-muted);">TN: ${tn}</span>
+      <span style="color:var(--accent-gold);">Precision: ${(prec*100).toFixed(1)}%</span>
+      <span style="color:var(--accent-blue);">Recall: ${(recall*100).toFixed(1)}%</span>
+      <span style="color:var(--text-muted);">FP/TP: ${tp > 0 ? (fp/tp).toFixed(1) + ':1' : '\u2014'}</span>
+      <span style="color:var(--text-muted);">(threshold ${optThresh.toFixed(2)}, ${showCtx ? 'contextual' : 'raw ML'})</span>
+    `;
+
+    // Scatter: individual scores
+    const concealColors = labels.map(l => l ? 'rgba(231,76,60,0.7)' : 'rgba(52,152,219,0.25)');
+    const concealSizes = labels.map(l => l ? 7 : 3);
+    const scatter = {
+      x: dates, y: displayScores,
+      mode: 'markers',
+      type: 'scatter',
+      marker: { color: concealColors, size: concealSizes, line: { width: 0 } },
+      hovertemplate: '<b>%{x}</b><br>Score: %{y:.3f}<extra></extra>',
+      name: showCtx ? 'Contextual Score' : 'ML Score',
+    };
+
+    // EMA line
+    const emaTrace = {
+      x: dates, y: ema,
+      mode: 'lines',
+      type: 'scatter',
+      line: { color: '#f1c40f', width: 2.5 },
+      name: `${span}-day EMA`,
+      hovertemplate: 'EMA: %{y:.3f}<extra></extra>',
+    };
+
+    // Threshold line
+    const threshLine = {
+      x: [dates[0], dates[dates.length - 1]],
+      y: [optThresh, optThresh],
+      mode: 'lines',
+      type: 'scatter',
+      line: { color: '#e74c3c', width: 1.5, dash: 'dash' },
+      name: `Threshold (${optThresh.toFixed(2)})`,
+      hoverinfo: 'skip',
+    };
+
+    const traces = [scatter, emaTrace, threshLine];
+
+    // If showing contextual, also show raw ML as a faint trace for comparison
+    if (showCtx) {
+      traces.push({
+        x: dates, y: scores,
+        mode: 'markers',
+        type: 'scatter',
+        marker: { color: 'rgba(139,145,165,0.12)', size: 2, line: { width: 0 } },
+        name: 'Raw ML Score',
+        hovertemplate: 'Raw: %{y:.3f}<extra></extra>',
+      });
+    }
+
+    // Event concealment window shapes
+    const shapes = [];
+    const annotations = [];
+    const events = DATA.events.filter(e => selectedEvents.includes(e.id));
+    events.forEach(e => {
+      const color = CAT_COLORS[e.category] || '#8b91a5';
+      if (e.concealment_days > 0) {
+        shapes.push({
+          type: 'rect',
+          x0: e.decision_date, x1: e.announcement_date,
+          y0: 0, y1: 1, yref: 'paper',
+          fillcolor: color, opacity: 0.1,
+          line: { color: color, width: 1, dash: 'dot' },
+        });
+      }
+      annotations.push({
+        x: e.announcement_date, y: 1.02, yref: 'paper',
+        text: e.event_name.length > 22 ? e.event_name.slice(0, 20) + '\u2026' : e.event_name,
+        font: { size: 8, color: color, family: 'DM Mono' },
+        showarrow: true, arrowcolor: color, arrowwidth: 1,
+        ax: 0, ay: -18, textangle: -45,
+      });
+    });
+
+    // Threshold annotation
+    annotations.push({
+      x: dates[dates.length - 1], y: optThresh,
+      text: `threshold: ${optThresh.toFixed(2)} (${showCtx ? 'ctx' : 'ML'})`,
+      font: { size: 9, color: '#e74c3c', family: 'DM Mono' },
+      showarrow: false, xanchor: 'right', yshift: -12,
+    });
+
+    const maxScore = Math.max(...displayScores);
+    const layout = {
+      ...PLOTLY_LAYOUT_BASE,
+      margin: { l: 50, r: 20, t: 50, b: 50 },
+      xaxis: { ...PLOTLY_LAYOUT_BASE.xaxis, type: 'date', tickformat: '%Y-%m' },
+      yaxis: { ...PLOTLY_LAYOUT_BASE.yaxis, title: { text: 'Concealment Probability', font: { size: 10 } }, range: [0, Math.min(1, maxScore * 1.15)] },
+      shapes,
+      annotations,
+      showlegend: true,
+      legend: { x: 0.01, y: 0.99, font: { size: 9, color: '#8b91a5', family: 'DM Mono' }, bgcolor: 'rgba(17,19,24,0.8)', bordercolor: '#252a36', borderwidth: 1 },
+    };
+
+    Plotly.newPlot('scoreTimeline', traces, layout, PLOTLY_CONFIG);
+  }
+
+  drawScoreChart();
+
+  // Event filter handlers
+  sel.addEventListener('change', drawScoreChart);
+  document.getElementById('scoreEventAll').addEventListener('click', () => {
+    Array.from(sel.options).forEach(o => o.selected = true);
+    drawScoreChart();
+  });
+  document.getElementById('scoreEventNone').addEventListener('click', () => {
+    Array.from(sel.options).forEach(o => o.selected = false);
+    drawScoreChart();
+  });
+  document.getElementById('emaDaysInput').addEventListener('change', drawScoreChart);
+  document.getElementById('showCtxScore').addEventListener('change', drawScoreChart);
+}
+
+// ─── CLASSIFIER PERFORMANCE ──────────────────────────────────────
+function renderClassifierPerformance() {
+  const ml = DATA.analysis?.ml || {};
+  const thresholds = ml.threshold_analysis || [];
+  const roc = ml.roc_curve || [];
+  if (!thresholds.length) return;
+
+  // FP/TP callout at key thresholds
+  const t50 = thresholds.find(t => t.threshold === 0.5);
+  const t70 = thresholds.find(t => t.threshold === 0.7);
+  const bestF1 = thresholds.reduce((best, t) => t.f1 > best.f1 ? t : best, thresholds[0]);
+  const nPos = (t50?.tp || 0) + (t50?.fn || 0);
+
+  const callout = document.getElementById('fpCallout');
+  callout.innerHTML = `
+    <div class="fp-callout-title">At a Glance: How Many False Alarms per Real Catch?</div>
+    <div class="fp-callout-grid">
+      <div class="fp-callout-item">
+        <span class="fp-callout-value gold">${nPos}</span>
+        <span class="fp-callout-label">Actual Concealment Speeches</span>
+      </div>
+      <div class="fp-callout-item">
+        <span class="fp-callout-value red">${t50 ? t50.fp_per_tp + ':1' : '\u2014'}</span>
+        <span class="fp-callout-label">FP per TP @ threshold 0.50</span>
+      </div>
+      <div class="fp-callout-item">
+        <span class="fp-callout-value blue">${t70 ? t70.fp_per_tp + ':1' : '\u2014'}</span>
+        <span class="fp-callout-label">FP per TP @ threshold 0.70</span>
+      </div>
+      <div class="fp-callout-item">
+        <span class="fp-callout-value green">${bestF1.threshold.toFixed(2)}</span>
+        <span class="fp-callout-label">Best F1 threshold (${bestF1.f1.toFixed(3)})</span>
+      </div>
+    </div>
+    <p style="font-size:12px;color:var(--text-muted);margin-top:16px;font-family:var(--font-mono);">
+      At threshold 0.50: flag ${t50?.tp || '?'}/${nPos} real concealment speeches, but also falsely flag ${t50?.fp || '?'} baseline speeches.
+      At threshold 0.70: catch ${t70?.tp || '?'}/${nPos} but only ${t70?.fp || '?'} false alarms (1 in ${t70 && t70.tp > 0 ? ((t70.tp / (t70.tp + t70.fp)) * 100).toFixed(0) : '?'}% of flags are real).
+    </p>
+  `;
+
+  // ROC Curve
+  if (roc.length) {
+    const rocTrace = {
+      x: roc.map(r => r.fpr),
+      y: roc.map(r => r.tpr),
+      mode: 'lines',
+      type: 'scatter',
+      line: { color: '#f1c40f', width: 2 },
+      fill: 'tozeroy',
+      fillcolor: 'rgba(241,196,15,0.05)',
+      hovertemplate: 'FPR: %{x:.3f}<br>TPR: %{y:.3f}<extra></extra>',
+    };
+    const diag = {
+      x: [0, 1], y: [0, 1],
+      mode: 'lines',
+      type: 'scatter',
+      line: { color: '#565d73', width: 1, dash: 'dot' },
+      hoverinfo: 'skip',
+    };
+    const rocLayout = {
+      ...PLOTLY_LAYOUT_BASE,
+      xaxis: { ...PLOTLY_LAYOUT_BASE.xaxis, title: { text: 'False Positive Rate', font: { size: 10 } }, range: [0, 1] },
+      yaxis: { ...PLOTLY_LAYOUT_BASE.yaxis, title: { text: 'True Positive Rate', font: { size: 10 } }, range: [0, 1] },
+      showlegend: false,
+      annotations: [{
+        x: 0.5, y: 0.3,
+        text: `AUC = ${(ml.best_auc || 0).toFixed(3)}`,
+        font: { size: 14, color: '#f1c40f', family: 'DM Mono' },
+        showarrow: false,
+      }],
+    };
+    Plotly.newPlot('rocPlot', [diag, rocTrace], rocLayout, PLOTLY_CONFIG);
+  }
+
+  // Precision vs Recall curve
+  const precTrace = {
+    x: thresholds.map(t => t.recall),
+    y: thresholds.map(t => t.precision),
+    text: thresholds.map(t => `thresh=${t.threshold}`),
+    mode: 'lines+markers',
+    type: 'scatter',
+    marker: { color: thresholds.map(t => t.threshold === bestF1.threshold ? '#f1c40f' : '#e74c3c'), size: 8 },
+    line: { color: '#e74c3c', width: 2 },
+    hovertemplate: '<b>%{text}</b><br>Recall: %{x:.3f}<br>Precision: %{y:.3f}<extra></extra>',
+  };
+  const prLayout = {
+    ...PLOTLY_LAYOUT_BASE,
+    xaxis: { ...PLOTLY_LAYOUT_BASE.xaxis, title: { text: 'Recall (sensitivity)', font: { size: 10 } }, range: [0, 1.05] },
+    yaxis: { ...PLOTLY_LAYOUT_BASE.yaxis, title: { text: 'Precision', font: { size: 10 } }, range: [0, 0.55] },
+    showlegend: false,
+    annotations: [{
+      x: bestF1.recall, y: bestF1.precision + 0.03,
+      text: `Best F1: ${bestF1.f1.toFixed(3)}\n@ ${bestF1.threshold.toFixed(2)}`,
+      font: { size: 9, color: '#f1c40f', family: 'DM Mono' },
+      showarrow: true, arrowcolor: '#f1c40f', arrowwidth: 1,
+      ax: 40, ay: -30,
+    }],
+  };
+  Plotly.newPlot('precRecallPlot', [precTrace], prLayout, PLOTLY_CONFIG);
+
+  // FP per TP bar chart
+  const fpData = thresholds.filter(t => t.fp_per_tp !== null && t.fp_per_tp < 20);
+  const fpTrace = {
+    x: fpData.map(t => t.threshold.toFixed(2)),
+    y: fpData.map(t => t.fp_per_tp),
+    type: 'bar',
+    marker: {
+      color: fpData.map(t => {
+        if (t.fp_per_tp <= 2) return '#27ae60';
+        if (t.fp_per_tp <= 4) return '#f1c40f';
+        return '#e74c3c';
+      }),
+    },
+    text: fpData.map(t => t.fp_per_tp.toFixed(1)),
+    textposition: 'outside',
+    textfont: { size: 9, color: '#8b91a5', family: 'DM Mono' },
+    hovertemplate: 'Threshold: %{x}<br>FP per TP: %{y:.1f}<br>Recall: ' +
+      fpData.map(t => t.recall.toFixed(2)).join(',') + '<extra></extra>',
+  };
+  const fpLayout = {
+    ...PLOTLY_LAYOUT_BASE,
+    margin: { l: 50, r: 20, t: 30, b: 50 },
+    xaxis: { ...PLOTLY_LAYOUT_BASE.xaxis, title: { text: 'Decision Threshold', font: { size: 10 } }, type: 'category' },
+    yaxis: { ...PLOTLY_LAYOUT_BASE.yaxis, title: { text: 'False Positives per True Positive', font: { size: 10 } } },
+    bargap: 0.3,
+  };
+  Plotly.newPlot('fpPerTpPlot', [fpTrace], fpLayout, PLOTLY_CONFIG);
+
+  // Threshold table
+  const table = document.getElementById('threshTable');
+  table.innerHTML = `
+    <thead><tr>
+      <th style="text-align:left">Threshold</th>
+      <th>TP</th>
+      <th>FP</th>
+      <th>FN</th>
+      <th>TN</th>
+      <th>Precision</th>
+      <th>Recall</th>
+      <th>F1</th>
+      <th>FP/TP</th>
+      <th>Hit Rate</th>
+    </tr></thead>
+    <tbody>
+    ${thresholds.map(t => {
+      const isActive = t.threshold === bestF1.threshold;
+      const hitRate = t.tp + t.fp > 0 ? (t.tp / (t.tp + t.fp) * 100).toFixed(0) : '0';
+      return `<tr class="${isActive ? 'active-row' : ''}">
+        <td style="text-align:left">${t.threshold.toFixed(2)}${isActive ? ' \u2605' : ''}</td>
+        <td>${t.tp}</td>
+        <td>${t.fp}</td>
+        <td>${t.fn}</td>
+        <td>${t.tn}</td>
+        <td>${(t.precision * 100).toFixed(1)}%</td>
+        <td>${(t.recall * 100).toFixed(1)}%</td>
+        <td>${t.f1.toFixed(3)}</td>
+        <td>${t.fp_per_tp !== null ? t.fp_per_tp.toFixed(1) + ':1' : '\u2014'}</td>
+        <td>${hitRate}%</td>
+      </tr>`;
+    }).join('')}
+    </tbody>
+  `;
+}
+
+// ─── SPEECH TABLE ─────────────────────────────────────────────────
+function getFilteredSpeeches() {
+  let speeches = DATA.speeches;
+  if (tableState.filter === 'concealment') speeches = speeches.filter(s => s.is_concealment);
+  if (tableState.filter === 'baseline') speeches = speeches.filter(s => !s.is_concealment);
+  if (tableState.search) {
+    const q = tableState.search.toLowerCase();
+    speeches = speeches.filter(s =>
+      (s.title || '').toLowerCase().includes(q) ||
+      (s.location || '').toLowerCase().includes(q) ||
+      (s.date || '').includes(q)
+    );
+  }
+
+  const { sort, sortDir } = tableState;
+  speeches = [...speeches].sort((a, b) => {
+    let va, vb;
+    if (sort === 'date') { va = a.date; vb = b.date; }
+    else if (sort === 'title') { va = a.location || a.title; vb = b.location || b.title; }
+    else if (sort === 'word_count') { va = a.word_count; vb = b.word_count; }
+    else { va = a.features?.[sort] || 0; vb = b.features?.[sort] || 0; }
+    if (va < vb) return sortDir;
+    if (va > vb) return -sortDir;
+    return 0;
+  });
+
+  return speeches;
+}
+
+function renderTable() {
+  const speeches = getFilteredSpeeches();
+  const { page, perPage } = tableState;
+  const totalPages = Math.ceil(speeches.length / perPage);
+  const start = page * perPage;
+  const slice = speeches.slice(start, start + perPage);
+
+  const tbody = document.getElementById('speechTableBody');
+  tbody.innerHTML = slice.map((s, idx) => {
+    const f = s.features || {};
+    const isConc = s.is_concealment;
+    const events = (s.concealment || []).filter(c => c.in_window).map(c => c.event_name).join(', ');
+    const globalIdx = start + idx;
+    const expanded = expandedRow === globalIdx;
+    const location = s.location || '';
+    const displayTitle = location || s.title.replace('.txt', '').replace(/_/g, ' ');
+
+    let html = `<tr class="${isConc ? 'concealment-row' : ''}" data-idx="${globalIdx}" style="cursor:pointer;">
+      <td class="date-col">${s.date}</td>
+      <td class="title-col" title="${displayTitle}${events ? ' \u2014 ' + events : ''}">${displayTitle}</td>
+      <td>${(s.word_count || 0).toLocaleString()}</td>
+      <td>${(f.first_person_sg || 0).toFixed(1)}</td>
+      <td>${(f.self_praise_rate || 0).toFixed(2)}</td>
+      <td>${(f.hedging_rate || 0).toFixed(2)}</td>
+      <td>${(f.sentiment_pos || 0).toFixed(3)}</td>
+      <td>${(f.avg_sentence_len || 0).toFixed(1)}</td>
+      <td>${isConc ? '<span class="concealment-badge">Concealment</span>' : ''}</td>
+    </tr>`;
+
+    if (expanded) {
+      html += `<tr class="expanded-row"><td colspan="9"><div class="expanded-content">
+        <div style="font-family:var(--font-mono);font-size:10px;letter-spacing:1px;color:var(--text-muted);margin-bottom:10px;">
+          ALL FEATURES \u2014 ${s.date} \u2014 ${displayTitle}
+          ${events ? '<br>Events: ' + events : ''}
+        </div>
+        <div class="expanded-features">
+          ${Object.entries(f).map(([k, v]) =>
+            `<div class="exp-feat"><span class="exp-feat-name">${FEATURE_LABELS[k] || k}</span><span class="exp-feat-val">${typeof v === 'number' ? v.toFixed(3) : v}</span></div>`
+          ).join('')}
+        </div>
+      </div></td></tr>`;
+    }
+    return html;
+  }).join('');
+
+  document.getElementById('pageInfo').textContent = `${start + 1}\u2013${Math.min(start + perPage, speeches.length)} of ${speeches.length}`;
+  document.getElementById('prevPage').disabled = page === 0;
+  document.getElementById('nextPage').disabled = page >= totalPages - 1;
+  document.getElementById('tableCount').textContent = `${speeches.length} speeches`;
+
+  tbody.querySelectorAll('tr[data-idx]').forEach(tr => {
+    tr.addEventListener('click', () => {
+      const idx = parseInt(tr.dataset.idx);
+      expandedRow = expandedRow === idx ? null : idx;
+      renderTable();
+    });
+  });
+}
+
+// Table sort
+document.querySelectorAll('thead th[data-sort]').forEach(th => {
+  th.addEventListener('click', () => {
+    const col = th.dataset.sort;
+    if (tableState.sort === col) {
+      tableState.sortDir *= -1;
+    } else {
+      tableState.sort = col;
+      tableState.sortDir = -1;
+    }
+    tableState.page = 0;
+    expandedRow = null;
+    document.querySelectorAll('thead th').forEach(t => t.classList.remove('sorted'));
+    th.classList.add('sorted');
+    renderTable();
+  });
+});
+
+// Table filter
+document.getElementById('tableFilter').addEventListener('change', e => {
+  tableState.filter = e.target.value;
+  tableState.page = 0;
+  expandedRow = null;
+  renderTable();
+});
+
+// Table search
+document.getElementById('tableSearch').addEventListener('input', e => {
+  tableState.search = e.target.value;
+  tableState.page = 0;
+  expandedRow = null;
+  renderTable();
+});
+
+// Pagination
+document.getElementById('prevPage').addEventListener('click', () => {
+  if (tableState.page > 0) { tableState.page--; expandedRow = null; renderTable(); }
+});
+document.getElementById('nextPage').addEventListener('click', () => {
+  const total = getFilteredSpeeches().length;
+  if ((tableState.page + 1) * tableState.perPage < total) { tableState.page++; expandedRow = null; renderTable(); }
+});
+
+// Boot
+loadData();
+</script>
+</body>
+</html>
